@@ -33,7 +33,7 @@ fun SymptomsScreen(draftKey: String, patientId: String, patientName: String, onF
             val temp = if (feverToday == "Yes") temperature else ""
             val rowData = listOf(
                 "${patientId}_$timestamp", timestamp.toString(), patientId, feverToday, temp, feverDuration,
-                joinInOrder(symptomOptions, associatedSymptoms), illnessDate, breathingDifficulty, ableForTesting
+                joinInOrder(symptomOptions, associatedSymptoms), formatDate(illnessDate), breathingDifficulty, ableForTesting
             ).joinToString(",") { CsvHelper.escapeCsv(it) }
             onFinish(rowData)
         },
@@ -68,7 +68,7 @@ fun SymptomsScreen(draftKey: String, patientId: String, patientName: String, onF
                 )
             }
             else -> {
-                FormField(value = illnessDate, onValueChange = { illnessDate = it }, label = "5. Time of onset of current illness (date)")
+                DateField(value = illnessDate, onValueChange = { illnessDate = it }, label = "5. Time of onset of current illness (date)")
                 RadioGroup(
                     title = "6. Any breathing difficulty, chest pain or confusion?",
                     options = listOf("Yes", "No"),

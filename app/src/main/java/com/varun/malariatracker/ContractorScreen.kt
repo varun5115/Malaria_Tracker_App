@@ -52,7 +52,7 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                 val rowData = listOf(
                     contractorName, constructionSite, district, area, patientName, cleanPhone(patientMobile), linkedPatientId,
                     diagnosisValue, treatmentStatus,
-                    travellerName, travellerContact, dateVisitOutside, dateReturnInside
+                    travellerName, travellerContact, formatDate(dateVisitOutside), formatDate(dateReturnInside)
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
                 CsvHelper.saveToCsv(context, "Contractor", header, rowData)
@@ -95,8 +95,8 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                     Text(text = "Section I – Travel details of worker (in and outside Goa)", style = MaterialTheme.typography.titleMedium)
                     FormField(value = travellerName, onValueChange = { travellerName = it }, label = "Name of the traveller planning to visit outside Goa")
                     FormField(value = travellerContact, onValueChange = { travellerContact = it }, label = "Traveller Mobile / Name / ID")
-                    FormField(value = dateVisitOutside, onValueChange = { dateVisitOutside = it }, label = "Date of visit outside Goa — DD/MM/YYYY")
-                    FormField(value = dateReturnInside, onValueChange = { dateReturnInside = it }, label = "Date of return inside Goa — DD/MM/YYYY")
+                    DateField(value = dateVisitOutside, onValueChange = { dateVisitOutside = it }, label = "Date of visit outside Goa")
+                    DateField(value = dateReturnInside, onValueChange = { dateReturnInside = it }, label = "Date of return inside Goa")
                 }
             }
         }

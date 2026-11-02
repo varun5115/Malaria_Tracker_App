@@ -66,7 +66,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 M3 Platform — an Android app (Kotlin, Jetpack Compose, Material 3) for an ICMR-funded malaria-surveillance project with ICMR–NIMR Goa. It collects questionnaire ("proforma") data from migrant workers and five professional roles (Clinician, Pathology, Health Worker, Research Lab, Contractor). Package: `com.varun.malariatracker`; minSdk 30, targetSdk 36.
 
-**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields.
+**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields; the proforma header fields (NIMR ID, construction site, PHC/UHC, location) are official-use and not collected from labourers (columns left blank); Section V is split into V-A (planned travel) and V-B (previous travel) per Prof. Saha.
 
 ## Commands
 
@@ -126,6 +126,7 @@ A draft is cleared on final save, Cancel registration, or Clear form.
 - `RadioGroup` and `CheckboxGroup` render options; multi-select state is a `Set<String>` so it works with `rememberSaveable`.
 - `LabeledDropdown` is a read-only dropdown.
 - `FormField` is a single-line text field whose keyboard Next key moves to the next field.
+- `DateField` takes digits only and shows them as `DD/MM/YYYY` (slashes inserted automatically); save its value with `formatDate()`.
 - Helpers: `withOther()`, `joinInOrder()`, `cleanPhone()`, `isValidPhone()`, `isValidAadhaar()`, `patientError()`.
 
 On the professional forms the patient is identified by **mobile number**, which must belong to a registered worker (`patientError()`); the CSV stores both `PatientMobile` and the linked `PatientID`.

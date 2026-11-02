@@ -9,11 +9,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 
 /**
- * Section I – personal details, over three pages:
- *   0. proforma header fields
- *   1. Q1–Q6, ending in "Save & Register" (the worker is REGISTERED from here on)
- *   2. Q7–Q9
- * Once registered, pages 0–1 are read-only. Answers live in the worker's draft.
+ * Section I – personal details, over two pages:
+ *   0. Q1–Q6, ending in "Save & Register" (the worker is REGISTERED from here on)
+ *   1. Q7–Q9
+ * Once registered, page 0 is read-only. Answers live in the worker's draft.
+ * The proforma header fields (NIMR ID, site, PHC/UHC, location) are for official use
+ * and are not collected from labourers; their CSV columns are left blank.
  */
 @Composable
 fun DemographicsScreen(
@@ -28,14 +29,7 @@ fun DemographicsScreen(
     val registered = patientId.isNotBlank()
     var page by rememberDraftPage(draftKey, "demo.page")
     // A returning registered worker resumes after the frozen questions.
-    LaunchedEffect(Unit) { if (registered && page < 2) page = 2 }
-
-    // Proforma header
-    var nimrId by rememberDraft(draftKey, "demo.nimrId")
-    var constructionSite by rememberDraft(draftKey, "demo.constructionSite")
-    var phcUhcName by rememberDraft(draftKey, "demo.phcUhcName")
-    var phcUhcAddress by rememberDraft(draftKey, "demo.phcUhcAddress")
-    var geoLocation by rememberDraft(draftKey, "demo.geoLocation")
+    LaunchedEffect(Unit) { if (registered && page < 1) page = 1 }
 
     // Q1–Q6
     var name by rememberDraft(draftKey, "demo.name")
@@ -64,20 +58,20 @@ fun DemographicsScreen(
             else selectedLangs
         val idType = if (govIdType == "Other") withOther(govIdType, otherIdType) else govIdType
         return listOf(
-            id, nimrId, constructionSite, phcUhcName, phcUhcAddress, geoLocation,
-            name, dob, age, gender, cleanPhone(mobile), cleanPhone(alternateMobile),
+            id, "", "", "", "", "", // proforma header: official use, not collected here
+            name, formatDate(dob), age, gender, cleanPhone(mobile), cleanPhone(alternateMobile),
             idType, govIdNumber, presentAddress, permanentAddress, finalLanguage
         ).joinToString(",") { CsvHelper.escapeCsv(it) }
     }
 
     FormPager(
-        pageCount = 3,
+        pageCount = 2,
         page = page,
         onPageChange = { page = it },
         finishLabel = "Continue to Medical History",
-        nextLabel = { p -> if (p == 1 && !registered) "Save & Register" else "Next" },
+        nextLabel = { p -> if (p == 0 && !registered) "Save & Register" else "Next" },
         validatePage = { p ->
-            if (p != 1 || registered) null
+            if (p != 0 || registered) null
             else when {
                 name.isBlank() -> "Please enter Name"
                 !isValidPhone(mobile) -> "Enter a valid 10-digit Mobile Number"
@@ -87,7 +81,7 @@ fun DemographicsScreen(
             }
         },
         onPageComplete = { p ->
-            if (p == 1 && !registered) {
+            if (p == 0 && !registered) {
                 // REGISTERED: write the worker and the first part of their proforma now.
                 val id = CsvHelper.nextPatientId(context)
                 CsvHelper.upsertWorker(context, phone, id, CsvHelper.STATUS_REGISTERED, name)
@@ -113,20 +107,13 @@ fun DemographicsScreen(
         }
     ) { p ->
         val editable = !registered
-        if (registered && p < 2) {
+        if (registered && p < 1) {
             Text(text = "These details are saved and can no longer be changed.", color = MaterialTheme.colorScheme.secondary)
         }
         when (p) {
             0 -> {
-                FormField(value = nimrId, onValueChange = { nimrId = it }, label = "NIMR ID", enabled = editable)
-                FormField(value = constructionSite, onValueChange = { constructionSite = it }, label = "Construction site name", enabled = editable)
-                FormField(value = phcUhcName, onValueChange = { phcUhcName = it }, label = "PHC/UHC name", enabled = editable)
-                FormField(value = phcUhcAddress, onValueChange = { phcUhcAddress = it }, label = "PHC/UHC address", enabled = editable)
-                FormField(value = geoLocation, onValueChange = { geoLocation = it }, label = "Geographical location", enabled = editable)
-            }
-            1 -> {
                 FormField(value = name, onValueChange = { name = it }, label = "1. Full name (as per ID)", enabled = editable)
-                FormField(value = dob, onValueChange = { dob = it }, label = "2. Date of Birth — DD/MM/YYYY", enabled = editable)
+                DateField(value = dob, onValueChange = { dob = it }, label = "2. Date of Birth", enabled = editable)
                 FormField(value = age, onValueChange = { age = it }, label = "Age (in completed years)", keyboardType = KeyboardType.Number, enabled = editable)
                 RadioGroup(title = "3. Gender", options = listOf("Male", "Female", "Other"), selected = gender, onSelect = { gender = it }, enabled = editable)
                 FormField(value = mobile, onValueChange = { mobile = it }, label = "4. Mobile number", keyboardType = KeyboardType.Phone, enabled = editable)

@@ -6,79 +6,117 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * Section V – Travel in and outside Goa (planned/future travel). The row is kept in the
- * draft and written to TravelPlan.csv when the proforma is completed.
+ * Section V – travel outside Goa, in two parts:
+ *   V-A planned travel (page 0) and V-B previous travel in the past 3 months (page 1).
+ * The row is kept in the draft and written to TravelPlan.csv when the proforma is completed.
  */
 @Composable
 fun TravelPlanScreen(draftKey: String, patientId: String, patientName: String, onNavigateNext: () -> Unit) {
     val context = LocalContext.current
+    var page by rememberDraftPage(draftKey, "plan.page")
 
-    var planningToVisit by rememberDraft(draftKey, "plan.planning")
-    var departureDate by rememberDraft(draftKey, "plan.departure")
-    var returnDate by rememberDraft(draftKey, "plan.return")
-    var placesVisited by rememberDraft(draftKey, "plan.places")
+    // V-A: planned travel
+    var planningToTravel by rememberDraft(draftKey, "plan.planning")
+    var plannedDeparture by rememberDraft(draftKey, "plan.plannedDeparture")
+    var plannedReturn by rememberDraft(draftKey, "plan.plannedReturn")
+    var plannedPlaces by rememberDraft(draftKey, "plan.plannedPlaces")
+
+    // V-B: previous travel
+    var travelledPast3Months by rememberDraft(draftKey, "plan.travelledPast")
+    var pastDeparture by rememberDraft(draftKey, "plan.pastDeparture")
+    var pastReturn by rememberDraft(draftKey, "plan.pastReturn")
+    var pastPlaces by rememberDraft(draftKey, "plan.pastPlaces")
     var feverOrMalaria by rememberDraft(draftKey, "plan.fever")
     var treatmentGiven by rememberDraft(draftKey, "plan.treatment")
-    var fullCourseCompleted by rememberDraft(draftKey, "plan.fullCourse")
+    var courseCompleted by rememberDraft(draftKey, "plan.courseCompleted")
     var placeOfTreatment by rememberDraft(draftKey, "plan.placeOfTreatment")
 
     FormPager(
-        pageCount = 1,
-        page = 0,
-        onPageChange = {},
+        pageCount = 2,
+        page = page,
+        onPageChange = { page = it },
         finishLabel = "Continue",
         onFinish = {
             // Answers to hidden questions are saved blank.
-            val planning = planningToVisit == "Yes"
-            val fever = planning && feverOrMalaria == "Yes"
+            val planning = planningToTravel == "Yes"
+            val travelled = travelledPast3Months == "Yes"
+            val fever = travelled && feverOrMalaria == "Yes"
             val treated = fever && treatmentGiven == "Yes"
             val rowData = listOf(
-                patientId, planningToVisit,
-                if (planning) departureDate else "", if (planning) returnDate else "", if (planning) placesVisited else "",
-                if (planning) feverOrMalaria else "", if (fever) treatmentGiven else "",
-                if (treated) fullCourseCompleted else "", if (fever) placeOfTreatment else ""
+                patientId,
+                planningToTravel,
+                if (planning) formatDate(plannedDeparture) else "",
+                if (planning) formatDate(plannedReturn) else "",
+                if (planning) plannedPlaces else "",
+                travelledPast3Months,
+                if (travelled) formatDate(pastDeparture) else "",
+                if (travelled) formatDate(pastReturn) else "",
+                if (travelled) pastPlaces else "",
+                if (travelled) feverOrMalaria else "",
+                if (fever) treatmentGiven else "",
+                if (treated) courseCompleted else "",
+                if (treated) placeOfTreatment else ""
             ).joinToString(",") { CsvHelper.escapeCsv(it) }
             Drafts.put(context, draftKey, "row:TravelPlan", rowData)
             onNavigateNext()
         },
         header = {
-            Text(text = "Section V – Travel in and outside Goa", style = MaterialTheme.typography.headlineMedium)
+            Text(text = "Section V – Travel outside Goa", style = MaterialTheme.typography.headlineMedium)
             Text(text = "Patient: $patientName", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Text(text = "ID: $patientId", color = MaterialTheme.colorScheme.secondary)
         }
-    ) {
-        RadioGroup(
-            title = "Are you planning to visit outside Goa?",
-            options = listOf("Yes", "No"),
-            selected = planningToVisit,
-            onSelect = { planningToVisit = it }
-        )
-        if (planningToVisit == "Yes") {
-            FormField(value = departureDate, onValueChange = { departureDate = it }, label = "If yes, Date of departure (Out of Goa) — DD/MM/YYYY")
-            FormField(value = returnDate, onValueChange = { returnDate = it }, label = "Date of return back (Into Goa) — DD/MM/YYYY")
-            FormField(value = placesVisited, onValueChange = { placesVisited = it }, label = "Place(s) / State(s) visited")
-            RadioGroup(
-                title = "During this travel outside Goa, did you have fever or were you diagnosed with malaria?",
-                options = listOf("Yes", "No"),
-                selected = feverOrMalaria,
-                onSelect = { feverOrMalaria = it }
-            )
-            if (feverOrMalaria == "Yes") {
+    ) { p ->
+        when (p) {
+            0 -> {
+                Text(text = "Section V-A: Planned Travel Outside Goa", style = MaterialTheme.typography.titleMedium)
                 RadioGroup(
-                    title = "If yes (fever/malaria), was treatment given?",
+                    title = "Are you planning to travel outside Goa?",
                     options = listOf("Yes", "No"),
-                    selected = treatmentGiven,
-                    onSelect = { treatmentGiven = it }
+                    selected = planningToTravel,
+                    onSelect = { planningToTravel = it }
                 )
-                if (treatmentGiven == "Yes") {
-                    RadioGroup(
-                        title = "If treatment given, was the full course of medicines completed?",
-                        options = listOf("Yes", "No"),
-                        selected = fullCourseCompleted,
-                        onSelect = { fullCourseCompleted = it }
-                    )
+                if (planningToTravel == "Yes") {
+                    DateField(value = plannedDeparture, onValueChange = { plannedDeparture = it }, label = "If yes, what is your planned date of departure?")
+                    DateField(value = plannedReturn, onValueChange = { plannedReturn = it }, label = "What is your expected date of return to Goa?")
+                    FormField(value = plannedPlaces, onValueChange = { plannedPlaces = it }, label = "Which place(s)/district(s)/state(s) are you planning to visit?")
                 }
-                FormField(value = placeOfTreatment, onValueChange = { placeOfTreatment = it }, label = "Place of treatment (if any)")
+            }
+            else -> {
+                Text(text = "Section V-B: Previous Travel Outside Goa", style = MaterialTheme.typography.titleMedium)
+                RadioGroup(
+                    title = "Have you travelled outside Goa in the past 3 months?",
+                    options = listOf("Yes", "No"),
+                    selected = travelledPast3Months,
+                    onSelect = { travelledPast3Months = it }
+                )
+                if (travelledPast3Months == "Yes") {
+                    DateField(value = pastDeparture, onValueChange = { pastDeparture = it }, label = "If yes, what was your date of departure?")
+                    DateField(value = pastReturn, onValueChange = { pastReturn = it }, label = "What was your date of return to Goa?")
+                    FormField(value = pastPlaces, onValueChange = { pastPlaces = it }, label = "Which place(s)/district(s)/state(s) did you visit?")
+                    RadioGroup(
+                        title = "During this travel, did you experience fever or receive a malaria diagnosis?",
+                        options = listOf("Yes", "No"),
+                        selected = feverOrMalaria,
+                        onSelect = { feverOrMalaria = it }
+                    )
+                    if (feverOrMalaria == "Yes") {
+                        RadioGroup(
+                            title = "If yes, did you receive treatment?",
+                            options = listOf("Yes", "No"),
+                            selected = treatmentGiven,
+                            onSelect = { treatmentGiven = it }
+                        )
+                        if (treatmentGiven == "Yes") {
+                            RadioGroup(
+                                title = "If treatment was given, did you complete the prescribed course?",
+                                options = listOf("Yes", "No"),
+                                selected = courseCompleted,
+                                onSelect = { courseCompleted = it }
+                            )
+                            FormField(value = placeOfTreatment, onValueChange = { placeOfTreatment = it }, label = "Where did you receive treatment?")
+                        }
+                    }
+                }
             }
         }
     }

@@ -17,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -85,6 +89,63 @@ fun FormField(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+/**
+ * Date field: the user types digits only and the slashes appear automatically
+ * (DD/MM/YYYY). The value passed in and out is digits only; use [formatDate] when saving.
+ */
+@Composable
+fun DateField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean = true) {
+    OutlinedTextField(
+        value = value.filter(Char::isDigit).take(8),
+        onValueChange = { onValueChange(it.filter(Char::isDigit).take(8)) },
+        label = { Text(label) },
+        placeholder = { Text("DD/MM/YYYY") },
+        enabled = enabled,
+        singleLine = true,
+        visualTransformation = DateVisualTransformation,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/** "15081990" -> "15/08/1990". Partial input is formatted as far as it goes. */
+fun formatDate(digits: String): String {
+    val d = digits.filter(Char::isDigit).take(8)
+    return buildString {
+        d.forEachIndexed { i, c ->
+            append(c)
+            if ((i == 1 || i == 3) && i < d.length - 1) append('/')
+        }
+    }
+}
+
+/** Shows "1508199" as "15/08/199" while typing; the cursor mapping skips the inserted slashes. */
+private object DateVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        val out = buildString {
+            digits.forEachIndexed { i, c ->
+                append(c)
+                if (i == 1 || i == 3) append('/')
+            }
+        }
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = when {
+                offset <= 1 -> offset
+                offset <= 3 -> offset + 1
+                else -> offset + 2
+            }
+
+            override fun transformedToOriginal(offset: Int): Int = when {
+                offset <= 2 -> offset
+                offset <= 5 -> offset - 1
+                else -> offset - 2
+            }.coerceIn(0, digits.length)
+        }
+        return TransformedText(AnnotatedString(out), mapping)
+    }
 }
 
 /** Single-choice question rendered as a vertical group of radio buttons. */

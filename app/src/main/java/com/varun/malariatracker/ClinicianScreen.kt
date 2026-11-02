@@ -82,7 +82,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     ifAdmitted(withOther(admissionSpecies, admissionOtherSpecies)),
                     ifAdmitted(withOther(admissionSymptoms.joined(), admissionOtherSymptom)),
                     ifAdmitted(admissionSeverity), ifAdmitted(admissionTreatmentCompleted), reasonValue,
-                    ifAdmitted(dischargeDate), ifAdmitted(withOther(dischargeOutcome, dischargeOtherOutcome)), ifAdmitted(remarks),
+                    ifAdmitted(formatDate(dischargeDate)), ifAdmitted(withOther(dischargeOutcome, dischargeOtherOutcome)), ifAdmitted(remarks),
                     ifNotAdmitted(notAdmittedTreatmentGiven), ifNotAdmitted(healthWorkerAssigned)
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
@@ -197,7 +197,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     if (admissionTreatmentCompleted.isNotBlank() && admissionTreatmentCompleted != fullCourse) {
                         FormField(value = admissionReasonNotCompleted, onValueChange = { admissionReasonNotCompleted = it }, label = "If not completed, reason")
                     }
-                    FormField(value = dischargeDate, onValueChange = { dischargeDate = it }, label = "Date of discharge / transfer — DD/MM/YYYY")
+                    DateField(value = dischargeDate, onValueChange = { dischargeDate = it }, label = "Date of discharge / transfer")
                     RadioGroup(
                         title = "Outcome at discharge",
                         options = listOf("Recovered / symptom-free", "Improved, continue OPD medicines", "Referred District Hospital / GMC", "Other"),
