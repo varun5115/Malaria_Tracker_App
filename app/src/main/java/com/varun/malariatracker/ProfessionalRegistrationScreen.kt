@@ -47,6 +47,8 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
         var phone by rememberSaveable { mutableStateOf("") }
         var name by rememberSaveable { mutableStateOf("") }
         var healthCentre by rememberSaveable { mutableStateOf("") }
+        var password by rememberSaveable { mutableStateOf("") }
+        var confirmPassword by rememberSaveable { mutableStateOf("") }
 
         Column(
             modifier = Modifier
@@ -60,6 +62,8 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
             OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone Number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
             LabeledDropdown(label = "Health centre (if applicable)", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
+            PasswordField(value = password, onValueChange = { password = it }, label = "Create password")
+            PasswordField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = "Confirm password")
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -71,11 +75,14 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
                         Toast.makeText(context, "Enter a valid 10-digit phone number", Toast.LENGTH_SHORT).show()
                     } else if (name.isBlank()) {
                         Toast.makeText(context, "Please enter your name", Toast.LENGTH_SHORT).show()
+                    } else if (passwordError(password, confirmPassword) != null) {
+                        Toast.makeText(context, passwordError(password, confirmPassword), Toast.LENGTH_SHORT).show()
                     } else if (CsvHelper.isProfessionalRegistered(context, p, role)) {
                         Toast.makeText(context, "Already registered as $role. Just log in with your phone.", Toast.LENGTH_LONG).show()
                         onDone()
                     } else {
                         CsvHelper.registerProfessional(context, p, role, name, healthCentre)
+                        CsvHelper.setPassword(context, p, role, password)
                         Toast.makeText(context, "Registered! Log in with your phone number.", Toast.LENGTH_LONG).show()
                         onDone()
                     }

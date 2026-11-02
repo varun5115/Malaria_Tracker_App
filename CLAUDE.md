@@ -66,7 +66,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 M3 Platform — an Android app (Kotlin, Jetpack Compose, Material 3) for an ICMR-funded malaria-surveillance project with ICMR–NIMR Goa. It collects questionnaire ("proforma") data from migrant workers and five professional roles (Clinician, Pathology, Health Worker, Research Lab, Contractor). Package: `com.varun.malariatracker`; minSdk 30, targetSdk 36.
 
-**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields; the proforma header fields (NIMR ID, construction site, PHC/UHC, location) are official-use and not collected from labourers (columns left blank); Section V is split into V-A (planned travel) and V-B (previous travel) per Prof. Saha.
+**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields; the proforma header fields (NIMR ID, construction site, PHC/UHC, location) are official-use and not collected from labourers (columns left blank); Section V is split into V-A (planned travel) and V-B (previous travel) per Prof. Saha, and the two Section IV questions that V-B duplicates were removed.
 
 ## Commands
 
@@ -114,7 +114,7 @@ docker exec -i m3-schema-test mysql -uroot -ptest < database/schema.sql
 
 A draft is cleared on final save, Cancel registration, or Clear form.
 
-**Login** (`LoginScreen`) is by phone number. The phone is looked up in `Workers.csv` and `Professionals.csv`: no match starts registration, one match routes straight in, and more than one shows a "Sign in as…" chooser. Professionals register once via `ProfessionalRegistrationScreen`.
+**Login** (`LoginScreen`) is by phone number, then password. The phone is looked up in `Workers.csv` and `Professionals.csv`: no match starts registration (no password asked). Otherwise a password field appears; the password is checked against each identity on that phone, using `Credentials.csv` (`Key,Password`, key `<phone>:<role>`, role `Worker` or a professional role; **plain text for now**, proper hashing/OTP planned). One match routes straight in; more than one shows a "Sign in as…" chooser. Workers create their password on the Q1–6 page, and it is saved at Save & Register; professionals create theirs in `ProfessionalRegistrationScreen`.
 
 **Worker proforma** (page order: Demographics → Medical History → Travel History → Section V → Symptoms) has three states, stored in `Workers.csv` (`Phone,PatientID,Status,Name`):
 - **Not registered:** fill Demographics; "Save & Register" after Q6 assigns the Patient ID and writes status `REGISTERED` plus the Q1–6 answers.

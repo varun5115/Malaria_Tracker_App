@@ -28,6 +28,7 @@ CREATE TABLE users (
   phone_hash  CHAR(64)       NOT NULL,
   phone_enc   VARBINARY(255) NOT NULL,
   name_enc    VARBINARY(512) NOT NULL,
+  password_hash VARCHAR(255) NULL,       -- for the planned proper auth (hashed password / OTP)
   is_active   BOOLEAN        NOT NULL DEFAULT TRUE,
   created_at  DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

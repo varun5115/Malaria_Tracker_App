@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,6 +50,10 @@ fun DemographicsScreen(
     var selectedLanguages by rememberDraftSet(draftKey, "demo.languages")
     var otherLanguageText by rememberDraft(draftKey, "demo.otherLanguage")
 
+    // The password is only kept on screen (not in the draft) and is saved at Save & Register.
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+
     var confirmCancel by remember { mutableStateOf(false) }
 
     fun buildRow(id: String): String {
@@ -77,7 +82,7 @@ fun DemographicsScreen(
                 !isValidPhone(mobile) -> "Enter a valid 10-digit Mobile Number"
                 alternateMobile.isNotBlank() && !isValidPhone(alternateMobile) -> "Alternate number must be 10 digits"
                 govIdType == "Aadhaar" && govIdNumber.isNotBlank() && !isValidAadhaar(govIdNumber) -> "Aadhaar number must be 12 digits"
-                else -> null
+                else -> passwordError(password, confirmPassword)
             }
         },
         onPageComplete = { p ->
@@ -85,6 +90,7 @@ fun DemographicsScreen(
                 // REGISTERED: write the worker and the first part of their proforma now.
                 val id = CsvHelper.nextPatientId(context)
                 CsvHelper.upsertWorker(context, phone, id, CsvHelper.STATUS_REGISTERED, name)
+                CsvHelper.setPassword(context, phone, "Worker", password)
                 CsvHelper.upsertRow(context, "Demographics", CsvHelper.DEMOGRAPHICS_HEADER, id, buildRow(id))
                 Toast.makeText(context, "Registered! Patient ID: $id", Toast.LENGTH_LONG).show()
                 onRegistered(id, name)
@@ -123,6 +129,10 @@ fun DemographicsScreen(
                     FormField(value = otherIdType, onValueChange = { otherIdType = it }, label = "Specify ID type", enabled = editable)
                 }
                 FormField(value = govIdNumber, onValueChange = { govIdNumber = it }, label = "ID Number", enabled = editable)
+                if (!registered) {
+                    PasswordField(value = password, onValueChange = { password = it }, label = "Create password")
+                    PasswordField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = "Confirm password")
+                }
             }
             else -> {
                 FormField(value = presentAddress, onValueChange = { presentAddress = it }, label = "7. Present Address")

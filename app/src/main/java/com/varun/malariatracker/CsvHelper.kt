@@ -10,7 +10,7 @@ object CsvHelper {
     // Headers for the worker proforma files. The first column is always the Patient ID.
     const val DEMOGRAPHICS_HEADER = "ID,NimrID,ConstructionSite,PhcUhcName,PhcUhcAddress,GeoLocation,Name,DOB,Age,Gender,Mobile,AltMobile,GovIDType,GovIDNumber,PresentAddr,PermAddr,Language"
     const val MEDICAL_HEADER = "ID,DiagnosedMalaria,TimesIn2Years,LastDetection,TreatmentPlaces,DiagnosisTestPerformed,SameDayReport,ReportMethods,MedicationPeriod,MedicineCourseCompleted,MobileBrand,Qualification,Repellent,MosquitoNet"
-    const val TRAVEL_HEADER = "ID,StayDuration,TravelledOutsideGoa,VisitedStates,HomeStayDuration,FeverBeforeComing"
+    const val TRAVEL_HEADER = "ID,StayDuration,HomeStayDuration,FeverBeforeComing"
     const val TRAVEL_PLAN_HEADER = "ID,PlanningToVisit,PlannedDeparture,PlannedReturn,PlannedPlaces,TravelledPast3Months,PastDeparture,PastReturn,PastPlaces,FeverOrMalaria,TreatmentGiven,FullCourseCompleted,PlaceOfTreatment"
     const val SYMPTOMS_HEADER = "EntryID,Timestamp,PatientID,FeverToday,Temperature,FeverDuration,AssociatedSymptoms,IllnessDate,BreathingDifficulty,AbleForTesting"
 
@@ -122,6 +122,21 @@ object CsvHelper {
 
     fun upsertWorker(context: Context, phone: String, patientId: String, status: String, name: String) {
         upsertRow(context, "Workers", "Phone,PatientID,Status,Name", phone, "$phone,$patientId,$status,${escapeCsv(name)}")
+    }
+
+    // Credentials.csv -> Key,Password, where Key = "<phone>:<role>" and role is "Worker" or a
+    // professional role. Passwords are plain text for now; proper hashing/OTP comes later.
+
+    fun setPassword(context: Context, phone: String, role: String, password: String) {
+        upsertRow(context, "Credentials", "Key,Password", "$phone:$role", "$phone:$role,$password")
+    }
+
+    fun checkPassword(context: Context, phone: String, role: String, password: String): Boolean {
+        val f = File(dir(context), "Credentials.csv")
+        if (!f.exists()) return false
+        return f.readLines().drop(1)
+            .map { it.split(",", limit = 2) }
+            .any { it.getOrNull(0) == "$phone:$role" && it.getOrNull(1) == password }
     }
 
     /** All professional roles registered against this phone (empty if none). */

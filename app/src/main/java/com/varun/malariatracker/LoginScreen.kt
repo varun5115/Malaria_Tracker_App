@@ -32,6 +32,10 @@ fun LoginScreen(
 ) {
     val context = LocalContext.current
     var phone by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    // Identities registered on this phone; non-empty once the phone is recognised,
+    // which is when the password field appears.
+    var identities by rememberSaveable { mutableStateOf(listOf<String>()) }
     // Non-empty only when there is more than one identity to choose between.
     var chooser by rememberSaveable { mutableStateOf(listOf<String>()) }
 
@@ -49,11 +53,15 @@ fun LoginScreen(
 
         OutlinedTextField(
             value = phone,
-            onValueChange = { phone = it; chooser = emptyList() },
+            onValueChange = { phone = it; identities = emptyList(); password = ""; chooser = emptyList() },
             label = { Text("Phone Number") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.fillMaxWidth()
         )
+
+        if (identities.isNotEmpty()) {
+            PasswordField(value = password, onValueChange = { password = it; chooser = emptyList() }, label = "Password")
+        }
 
         Button(
             modifier = Modifier.fillMaxWidth(),
@@ -64,19 +72,25 @@ fun LoginScreen(
                 }
                 val p = cleanPhone(phone)
                 val worker = CsvHelper.findWorkerByPhone(context, p)
-                val roles = CsvHelper.findProfessionalRoles(context, p)
-                val matches = buildList {
-                    if (worker != null) add("Worker")
-                    addAll(roles)
+                if (identities.isEmpty()) {
+                    val found = buildList {
+                        if (worker != null) add("Worker")
+                        addAll(CsvHelper.findProfessionalRoles(context, p))
+                    }
+                    // Unknown number: start signup. Known number: ask for the password.
+                    if (found.isEmpty()) onNewWorker(p) else identities = found
+                    return@Button
                 }
+                // The password decides which of this phone's identities the user signs in as.
+                val matches = identities.filter { CsvHelper.checkPassword(context, p, it, password) }
                 when {
-                    matches.isEmpty() -> onNewWorker(p)
+                    matches.isEmpty() -> Toast.makeText(context, "Incorrect password", Toast.LENGTH_SHORT).show()
                     matches.size == 1 -> routeTo(matches.first(), worker, p, onReturningWorker, onProfessionalLogin)
                     else -> chooser = matches // ambiguous -> let them pick
                 }
             }
         ) {
-            Text("Login / Start")
+            Text(if (identities.isEmpty()) "Login / Start" else "Login")
         }
 
         // Chooser shown only when a phone maps to more than one identity.

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
@@ -146,6 +147,27 @@ private object DateVisualTransformation : VisualTransformation {
         }
         return TransformedText(AnnotatedString(out), mapping)
     }
+}
+
+/** Masked password field. */
+@Composable
+fun PasswordField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/** Rule for a newly created password; returns the error to show, or null if acceptable. */
+fun passwordError(password: String, confirm: String): String? = when {
+    password.length < 4 -> "Password must be at least 4 characters"
+    password != confirm -> "Passwords do not match"
+    else -> null
 }
 
 /** Single-choice question rendered as a vertical group of radio buttons. */
