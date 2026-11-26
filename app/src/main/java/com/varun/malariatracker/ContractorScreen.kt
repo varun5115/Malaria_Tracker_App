@@ -2,12 +2,51 @@ package com.varun.malariatracker
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+/**
+ * Contractor home: the contractor questionnaire, registering a labourer who has no phone,
+ * and the contractor's labourers (tap one to continue their proforma or open their dashboard).
+ */
+@Composable
+fun ContractorHomeScreen(
+    contractorId: String,
+    contractorName: String,
+    onQuestionnaire: () -> Unit,
+    onRegisterLabourer: () -> Unit,
+    onOpenLabourer: (CsvHelper.WorkerRecord) -> Unit
+) {
+    val context = LocalContext.current
+    val labourers = remember { CsvHelper.labourersOf(context, contractorId) }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(text = "Contractor", style = MaterialTheme.typography.headlineMedium)
+        Text(text = "$contractorName  ·  ID: $contractorId", color = MaterialTheme.colorScheme.secondary)
+        Button(onClick = onQuestionnaire, modifier = Modifier.fillMaxWidth()) { Text("Contractor Questionnaire") }
+        Button(onClick = onRegisterLabourer, modifier = Modifier.fillMaxWidth()) { Text("Register a Labourer") }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(text = "My labourers", style = MaterialTheme.typography.titleMedium)
+        if (labourers.isEmpty()) Text(text = "No labourers registered yet.", color = MaterialTheme.colorScheme.secondary)
+        labourers.forEach { w ->
+            OutlinedCard(onClick = { onOpenLabourer(w) }, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(text = w.name, style = MaterialTheme.typography.titleMedium)
+                    Text(text = w.patientId, color = MaterialTheme.colorScheme.secondary)
+                    Text(text = if (w.status == CsvHelper.STATUS_COMPLETE) "Proforma complete" else "Proforma in progress")
+                }
+            }
+        }
+    }
+}
 
 /** Contractor questionnaire — saves one row to Contractor.csv. */
 @Composable
@@ -45,12 +84,12 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                 if (p == 0) patientError(context, patientName, patientMobile) else null
             },
             onFinish = {
-                val linkedPatientId = CsvHelper.findWorkerByPhone(context, cleanPhone(patientMobile))?.patientId ?: ""
+                val linkedWorker = CsvHelper.findWorker(context, patientMobile)
                 val diagnosisValue = if (diagnosisStatus == "Other") withOther(diagnosisStatus, otherDiagnosis) else diagnosisStatus
 
                 val header = "ContractorName,ConstructionSite,District,Area,PatientName,PatientMobile,PatientID,MalariaDiagnosisStatus,TreatmentStatus,TravellerName,TravellerContact,DateVisitOutsideGoa,DateReturnInsideGoa"
                 val rowData = listOf(
-                    contractorName, constructionSite, district, area, patientName, cleanPhone(patientMobile), linkedPatientId,
+                    contractorName, constructionSite, district, area, patientName, linkedWorker?.phone ?: "", linkedWorker?.patientId ?: "",
                     diagnosisValue, treatmentStatus,
                     travellerName, travellerContact, formatDate(dateVisitOutside), formatDate(dateReturnInside)
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
@@ -73,7 +112,7 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                     FormField(value = district, onValueChange = { district = it }, label = "District")
                     FormField(value = area, onValueChange = { area = it }, label = "Area")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
-                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient Mobile Number", keyboardType = KeyboardType.Phone)
+                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 else -> {
                     RadioGroup(

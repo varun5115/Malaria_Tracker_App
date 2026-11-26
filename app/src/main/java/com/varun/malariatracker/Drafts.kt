@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 /**
  * Unsaved form answers, kept in SharedPreferences so they survive Back, rotation
  * and the app being closed. Each form uses a draft key, e.g. "worker:<phone>",
- * "visit:<phone>" or "pro:<phone>:<role>"; every answer is stored under
+ * "home:<patientId>:<tile>" or "pro:<phone>:<role>"; every answer is stored under
  * "<key>|<field>". A draft is cleared once its form is saved or cancelled.
  */
 object Drafts {
@@ -29,6 +29,22 @@ object Drafts {
         val p = prefs(context)
         val editor = p.edit()
         p.all.keys.filter { it.startsWith("$key|") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    /** Moves every field of draft [from] to draft [to] (used when a labourer gets their ID). */
+    fun move(context: Context, from: String, to: String) {
+        val p = prefs(context)
+        val editor = p.edit()
+        p.all.filterKeys { it.startsWith("$from|") }.forEach { (k, v) ->
+            val newKey = to + k.removePrefix(from)
+            @Suppress("UNCHECKED_CAST")
+            when (v) {
+                is String -> editor.putString(newKey, v)
+                is Set<*> -> editor.putStringSet(newKey, v as Set<String>)
+            }
+            editor.remove(k)
+        }
         editor.apply()
     }
 }

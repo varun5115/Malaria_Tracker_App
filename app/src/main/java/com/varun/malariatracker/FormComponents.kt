@@ -100,7 +100,8 @@ fun FormField(
 fun DateField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean = true) {
     OutlinedTextField(
         value = value.filter(Char::isDigit).take(8),
-        onValueChange = { onValueChange(it.filter(Char::isDigit).take(8)) },
+        // Keystrokes that could not lead to a real date are ignored.
+        onValueChange = { new -> new.filter(Char::isDigit).take(8).let { if (isValidDatePrefix(it)) onValueChange(it) } },
         label = { Text(label) },
         placeholder = { Text("DD/MM/YYYY") },
         enabled = enabled,
@@ -109,6 +110,35 @@ fun DateField(value: String, onValueChange: (String) -> Unit, label: String, ena
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+/**
+ * True if these DDMMYYYY digits (possibly incomplete) can still become a real date
+ * between 1900 and 2100, e.g. "3" and "3104" are not ("31/04" does not exist).
+ */
+fun isValidDatePrefix(digits: String): Boolean {
+    val d = digits.map { it - '0' }
+    if (d.isEmpty()) return true
+    if (d[0] > 3) return false
+    if (d.size >= 2) {
+        val day = d[0] * 10 + d[1]
+        if (day !in 1..31) return false
+        if (d.size >= 3 && d[2] > 1) return false
+        if (d.size >= 4) {
+            val month = d[2] * 10 + d[3]
+            if (month !in 1..12) return false
+            val maxDay = when (month) { 2 -> 29; 4, 6, 9, 11 -> 30; else -> 31 }
+            if (day > maxDay) return false
+        }
+    }
+    if (d.size > 4) {
+        val yearPrefix = digits.substring(4)
+        if ((1900..2100).none { it.toString().startsWith(yearPrefix) }) return false
+    }
+    if (d.size == 8) {
+        return runCatching { java.time.LocalDate.of(digits.substring(4).toInt(), d[2] * 10 + d[3], d[0] * 10 + d[1]) }.isSuccess
+    }
+    return true
 }
 
 /** "15081990" -> "15/08/1990". Partial input is formatted as far as it goes. */
@@ -329,13 +359,13 @@ fun isValidPhone(raw: String): Boolean =
     cleanPhone(raw).let { it.length == 10 && it.all(Char::isDigit) }
 
 /**
- * Validates the patient fields on professional forms: a name, a 10-digit mobile, and that
- * mobile must belong to a registered worker. Returns the error to show, or null if valid.
+ * Validates the patient fields on professional forms: a name, and a Patient ID or mobile
+ * that belongs to a registered worker. Returns the error to show, or null if valid.
  */
-fun patientError(context: Context, name: String, mobile: String): String? = when {
+fun patientError(context: Context, name: String, idOrMobile: String): String? = when {
     name.isBlank() -> "Please fill in Patient Name"
-    !isValidPhone(mobile) -> "Enter a valid 10-digit patient mobile number"
-    CsvHelper.findWorkerByPhone(context, cleanPhone(mobile)) == null -> "This mobile number is not registered"
+    idOrMobile.isBlank() -> "Enter the patient's ID or mobile number"
+    CsvHelper.findWorker(context, idOrMobile) == null -> "No registered worker with this ID or mobile number"
     else -> null
 }
 

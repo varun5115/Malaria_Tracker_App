@@ -46,13 +46,13 @@ fun ResearchLabScreen(draftKey: String, initialName: String = "", onFinish: () -
                 if (p == 0) patientError(context, patientName, patientMobile) else null
             },
             onFinish = {
-                val linkedPatientId = CsvHelper.findWorkerByPhone(context, cleanPhone(patientMobile))?.patientId ?: ""
+                val linkedWorker = CsvHelper.findWorker(context, patientMobile)
                 val rdtSpeciesValue = if (rdtResult == "Positive") withOther(rdtSpecies, rdtOtherSpecies) else ""
                 val microscopySpeciesValue = if (microscopyResult == "Positive") withOther(microscopySpecies, microscopyOtherSpecies) else ""
 
                 val header = "ResearchLab,Address,PatientName,PatientMobile,PatientID,RDTResult,RDTSpecies,MicroscopyResult,MicroscopySpecies,SmearType,ParasiteDensity,GametocytePresence,PvDrugResistance,PfDrugResistance,HrpDeletion"
                 val rowData = listOf(
-                    labName, address, patientName, cleanPhone(patientMobile), linkedPatientId,
+                    labName, address, patientName, linkedWorker?.phone ?: "", linkedWorker?.patientId ?: "",
                     rdtResult, rdtSpeciesValue, microscopyResult, microscopySpeciesValue, smearType,
                     parasiteDensity, gametocyte, pvResistance.joined(), pfResistance.joined(), hrpDeletion
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
@@ -73,7 +73,7 @@ fun ResearchLabScreen(draftKey: String, initialName: String = "", onFinish: () -
                     LabeledDropdown(label = "Name of the Research Laboratory", options = RESEARCH_LABS, selected = labName, onSelect = { labName = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
-                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient Mobile Number", keyboardType = KeyboardType.Phone)
+                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
                     Text(text = "Sample Collection for PCR and Drug Resistance", style = MaterialTheme.typography.titleMedium)

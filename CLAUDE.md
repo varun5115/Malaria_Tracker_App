@@ -66,7 +66,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 M3 Platform — an Android app (Kotlin, Jetpack Compose, Material 3) for an ICMR-funded malaria-surveillance project with ICMR–NIMR Goa. It collects questionnaire ("proforma") data from migrant workers and five professional roles (Clinician, Pathology, Health Worker, Research Lab, Contractor). Package: `com.varun.malariatracker`; minSdk 30, targetSdk 36.
 
-**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields; the proforma header fields (NIMR ID, construction site, PHC/UHC, location) are official-use and not collected from labourers (columns left blank); Section V is split into V-A (planned travel) and V-B (previous travel) per Prof. Saha, and the two Section IV questions that V-B duplicates were removed.
+**Questions and options must follow the NIMR proformas exactly.** Deviate only with explicit approval. Approved deviations so far: gender keeps "Other"; the worker form keeps a Govt ID number field (with 12-digit Aadhaar validation); proforma dropdowns without supplied value lists stay as typed fields; the proforma header fields (NIMR ID, construction site, PHC/UHC) are official-use and not collected from labourers (columns left blank), except GeoLocation, which holds the device location captured at registration (compulsory, per Ahana) and ConstructionSite, which the Transfer Site tile updates; Section V is split into V-A (planned travel) and V-B (previous travel) per Prof. Saha, and the two Section IV questions that V-B duplicates were removed.
 
 ## Commands
 
@@ -108,18 +108,20 @@ docker exec -i m3-schema-test mysql -uroot -ptest < database/schema.sql
 **Navigation** uses Navigation Compose with string routes, in a single `NavHost` in `MainActivity`. Back is a real back stack (`popBackStack()`), and every page allows Back. `toLogin()` clears the stack and the session. Inside a multi-page form, `FormPager`'s own `BackHandler` steps back a page first; it takes priority because it is composed inside the destination. The top-left "← Back" calls the activity's `onBackPressedDispatcher`, so it behaves like the system Back button. Tapping outside a field clears focus, which closes the keyboard.
 
 **Drafts (partial saving):** every form answer is held in SharedPreferences via `Drafts.kt` (`rememberDraft`, `rememberDraftSet`, `rememberDraftPage`), so answers survive Back, rotation and the app being closed. Draft keys:
-- `worker:<phone>` — the labourer proforma
-- `visit:<phone>` — a returning worker's Symptoms
+- `worker:<phone>` — the labourer proforma (`worker:<patientId>` for a contractor's labourer, who has no phone; before their ID exists it is `worker:new:<contractorId>`, moved with `Drafts.move` at Save & Register)
+- `home:<patientId>:<tile>` — a dashboard tile form
 - `pro:<phone>:<role>` — a professional form
 
 A draft is cleared on final save, Cancel registration, or Clear form.
 
 **Login** (`LoginScreen`) is by phone number, then password. The phone is looked up in `Workers.csv` and `Professionals.csv`: no match starts registration (no password asked). Otherwise a password field appears; the password is checked against each identity on that phone, using `Credentials.csv` (`Key,Password`, key `<phone>:<role>`, role `Worker` or a professional role; **plain text for now**, proper hashing/OTP planned). One match routes straight in; more than one shows a "Sign in as…" chooser. Workers create their password on the Q1–6 page, and it is saved at Save & Register; professionals create theirs in `ProfessionalRegistrationScreen`.
 
-**Worker proforma** (page order: Demographics → Medical History → Travel History → Section V → Symptoms) has three states, stored in `Workers.csv` (`Phone,PatientID,Status,Name`):
-- **Not registered:** fill Demographics; "Save & Register" after Q6 assigns the Patient ID and writes status `REGISTERED` plus the Q1–6 answers.
+**Worker proforma** (page order: Demographics → Medical History → Travel History → Section V → Symptoms) has three states, stored in `Workers.csv` (`PatientID,Phone,Status,ContractorID,Name`):
+- **Not registered:** fill Demographics; "Save & Register" after Q6 assigns the Patient ID and writes status `REGISTERED` plus the Q1–6 answers. A "Registration Complete" view then requires the device location (`LocationCapture` in `Location.kt`) before Q7–9.
 - **`REGISTERED`:** login resumes at the last screen reached. The back stack is rebuilt through the earlier routes, and Q1–6 are read-only.
-- **`COMPLETE`:** set by "Save & Finish" on Symptoms. Until then, each screen stores its finished CSV row in the draft (`row:<File>`), and completion writes them all with `CsvHelper.upsertRow`. From then on, login goes straight to Symptoms, and each visit appends a row.
+- **`COMPLETE`:** set by "Save & Finish" on Symptoms. Until then, each screen stores its finished CSV row in the draft (`row:<File>`), and completion writes them all with `CsvHelper.upsertRow`. From then on, login goes to the **dashboard** (`DashboardScreens.kt`, route `home`) instead of Symptoms. Its tiles each append a row: Exit from Goa / Entry in Goa → `Movements.csv`, Not Feeling Well → `Unwell.csv`, Family → `Family.csv`, Roommate → `Roommates.csv`, Transfer Site → `SiteTransfers.csv` (and sets Demographics `ConstructionSite`). Location is compulsory on Entry, Exit, Not Feeling Well and Transfer Site. Voice messages and OTP are planned but not built.
+
+**Contractors** get an ID `C0001`, `C0002`, … at registration and land on `contractor_home`: the Contractor Questionnaire, "Register a Labourer" (Demographics in contractor mode: no Q4 mobile or password; ID `<ContractorID>-<NAMELETTERS>-<n>`, e.g. `C0001-RAMESHKUMAR-1`), and "My labourers", which resumes a labourer's proforma or opens their dashboard. The contractor fills the whole proforma for these labourers.
 
 **Forms** are built from shared pieces in `FormComponents.kt`:
 - `FormPager` splits a form into pages, with per-page validation and Next/Previous.
@@ -129,7 +131,7 @@ A draft is cleared on final save, Cancel registration, or Clear form.
 - `DateField` takes digits only and shows them as `DD/MM/YYYY` (slashes inserted automatically); save its value with `formatDate()`.
 - Helpers: `withOther()`, `joinInOrder()`, `cleanPhone()`, `isValidPhone()`, `isValidAadhaar()`, `patientError()`.
 
-On the professional forms the patient is identified by **mobile number**, which must belong to a registered worker (`patientError()`); the CSV stores both `PatientMobile` and the linked `PatientID`.
+The unique ID is the primary identifier. On the professional forms the patient is entered by **Patient ID or mobile number**, which must belong to a registered worker (`patientError()`, `CsvHelper.findWorker`); the CSV stores both `PatientMobile` (blank for phoneless labourers) and `PatientID`.
 
 Professional forms wrap their content in `key(formKey)`. "Clear form" clears the draft and increments `formKey`, which resets every field. Their admin fields are pre-filled from the professional's registration.
 
@@ -140,9 +142,9 @@ Form conventions:
 
 **Storage is local CSV only; the app is not connected to a server yet.** `CsvHelper` writes files in the app-scoped external `Download` directory. `saveToCsv` appends a row; `upsertRow` replaces the row whose first column matches, or appends one. File headers for the worker proforma are constants in `CsvHelper`.
 - `escapeCsv` quotes every field; `doesIdExist` unquotes before comparing.
-- Index files `Workers.csv` (`Phone,PatientID,Name`) and `Professionals.csv` (`Phone,Role,Name,HealthCentre`) write their key columns first and unquoted, so lookups use a plain `split(",")`.
+- Index files `Workers.csv` (`PatientID,Phone,Status,ContractorID,Name`) and `Professionals.csv` (`Phone,Role,ProID,Name,HealthCentre`; ProID only for contractors) write their key columns first and unquoted, so lookups use a plain `split(",")`.
 - A header is written only when a file is first created, so any column change requires deleting old CSVs (or reinstalling the app) before testing.
-- Patient IDs are sequential (`P0001`, `P0002`, …), linked to the phone number. The 4-digit padding is a minimum width, not a cap.
+- Patient IDs are sequential (`P0001`, `P0002`, …) for self-registered workers, linked to the phone number. The 4-digit padding is a minimum width, not a cap.
 
 **Database** (`database/schema.sql`): the MySQL 8 schema for the planned Cloud SQL backend. It has a single `users` table plus `user_roles` (a person can hold several roles); phone stored only in `users` (hashed for lookup, encrypted at rest); workers keyed by `patient_code` from the `next_patient_code` procedure; CHAR(36) UUID record IDs; `created_at`/`updated_at`/`created_by`/`deleted_at` (soft delete) on data tables.
 

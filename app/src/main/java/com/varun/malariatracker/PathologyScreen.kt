@@ -7,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 
 /** Pathology (Pathologist) questionnaire — saves one row to Pathology.csv. */
 @Composable
@@ -49,7 +48,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                 if (p == 0) patientError(context, patientName, patientMobile) else null
             },
             onFinish = {
-                val linkedPatientId = CsvHelper.findWorkerByPhone(context, cleanPhone(patientMobile))?.patientId ?: ""
+                val linkedWorker = CsvHelper.findWorker(context, patientMobile)
                 val rdtSpeciesValue = if (rdtResult == "Positive") withOther(rdtSpecies, rdtOtherSpecies) else ""
                 val microscopySpeciesValue = if (microscopyResult == "Positive") withOther(microscopySpecies, microscopyOtherSpecies) else ""
                 val received = slidesReceived == "Yes"
@@ -59,7 +58,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
 
                 val header = "Pathologist,HealthCentre,Address,PatientName,PatientMobile,PatientID,DiagnosisTest,RDTResult,RDTSpecies,MicroscopyResult,MicroscopySpecies,SmearType,SlidesReceived,AnySlidePositive,PositiveSlideDay,SlideNonReceiptReason"
                 val rowData = listOf(
-                    pathologistName, healthCentre, address, patientName, cleanPhone(patientMobile), linkedPatientId,
+                    pathologistName, healthCentre, address, patientName, linkedWorker?.phone ?: "", linkedWorker?.patientId ?: "",
                     diagnosisTests.joined(), rdtResult, rdtSpeciesValue,
                     microscopyResult, microscopySpeciesValue, smearType,
                     slidesReceived, positiveValue, dayValue, reasonValue
@@ -82,7 +81,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                     LabeledDropdown(label = "Facility Name", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
-                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient Mobile Number", keyboardType = KeyboardType.Phone)
+                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
                     Text(text = "Laboratory Investigation", style = MaterialTheme.typography.titleMedium)

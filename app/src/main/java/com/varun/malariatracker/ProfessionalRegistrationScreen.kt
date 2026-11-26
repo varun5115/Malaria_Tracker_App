@@ -81,9 +81,10 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
                         Toast.makeText(context, "Already registered as $role. Just log in with your phone.", Toast.LENGTH_LONG).show()
                         onDone()
                     } else {
-                        CsvHelper.registerProfessional(context, p, role, name, healthCentre)
+                        val proId = CsvHelper.registerProfessional(context, p, role, name, healthCentre)
                         CsvHelper.setPassword(context, p, role, password)
-                        Toast.makeText(context, "Registered! Log in with your phone number.", Toast.LENGTH_LONG).show()
+                        val idText = if (proId.isNotBlank()) " Your ID: $proId." else ""
+                        Toast.makeText(context, "Registered!$idText Log in with your phone number.", Toast.LENGTH_LONG).show()
                         onDone()
                     }
                 }

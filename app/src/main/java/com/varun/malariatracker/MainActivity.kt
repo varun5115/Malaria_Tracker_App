@@ -52,27 +52,32 @@ class MainActivity : ComponentActivity() {
                     val nav = rememberNavController()
                     val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
 
-                    var currentPhone by rememberSaveable { mutableStateOf("") }
+                    var currentPhone by rememberSaveable { mutableStateOf("") } // blank for a contractor's labourer
                     var currentPatientId by rememberSaveable { mutableStateOf("") } // blank until registered
                     var currentPatientName by rememberSaveable { mutableStateOf("") }
-                    // True when a worker with a completed proforma is logging a new visit.
-                    var isVisit by rememberSaveable { mutableStateOf(false) }
 
                     // Professional session (pre-fill + draft key).
                     var proPhone by rememberSaveable { mutableStateOf("") }
                     var proName by rememberSaveable { mutableStateOf("") }
                     var proHealthCentre by rememberSaveable { mutableStateOf("") }
+                    // Set while a contractor is signed in; the worker screens then act for their labourers.
+                    var contractorId by rememberSaveable { mutableStateOf("") }
 
-                    val workerDraft = "worker:$currentPhone"
+                    fun workerDraftFor(phone: String, patientId: String) = when {
+                        phone.isNotBlank() -> "worker:$phone"
+                        patientId.isNotBlank() -> "worker:$patientId"
+                        else -> "worker:new:$contractorId" // a contractor's labourer before registration
+                    }
+                    val workerDraft = workerDraftFor(currentPhone, currentPatientId)
 
                     fun toLogin() {
                         currentPhone = ""
                         currentPatientId = ""
                         currentPatientName = ""
-                        isVisit = false
                         proPhone = ""
                         proName = ""
                         proHealthCentre = ""
+                        contractorId = ""
                         nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
                     }
 
@@ -80,6 +85,21 @@ class MainActivity : ComponentActivity() {
                     fun goWorker(route: String) {
                         Drafts.put(context, workerDraft, "route", route)
                         nav.navigate(route)
+                    }
+
+                    // Opens a registered worker: the dashboard once complete, otherwise the
+                    // proforma where they left off, with every earlier page on the back stack.
+                    fun openWorker(worker: CsvHelper.WorkerRecord) {
+                        currentPhone = worker.phone
+                        currentPatientId = worker.patientId
+                        currentPatientName = worker.name
+                        if (worker.status == CsvHelper.STATUS_COMPLETE) {
+                            nav.navigate("home")
+                        } else {
+                            val last = Drafts.get(context, workerDraftFor(worker.phone, worker.patientId), "route") ?: "demographics"
+                            val upTo = WORKER_ROUTES.indexOf(last).coerceAtLeast(0)
+                            WORKER_ROUTES.take(upTo + 1).forEach { nav.navigate(it) }
+                        }
                     }
 
                     // End of the proforma: write every section, mark the worker complete, drop the draft.
@@ -95,7 +115,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         CsvHelper.saveToCsv(context, "Symptoms", CsvHelper.SYMPTOMS_HEADER, symptomsRow)
-                        CsvHelper.upsertWorker(context, currentPhone, currentPatientId, CsvHelper.STATUS_COMPLETE, currentPatientName)
+                        CsvHelper.upsertWorker(context, currentPatientId, currentPhone, CsvHelper.STATUS_COMPLETE, contractorId, currentPatientName)
                         Drafts.clear(context, workerDraft)
                         Toast.makeText(context, "Profile complete!", Toast.LENGTH_LONG).show()
                     }
@@ -127,31 +147,20 @@ class MainActivity : ComponentActivity() {
                                         currentPhone = phone
                                         currentPatientId = ""
                                         currentPatientName = ""
-                                        isVisit = false
                                         nav.navigate("demographics")
                                     },
-                                    onReturningWorker = { phone, worker ->
-                                        currentPhone = phone
-                                        currentPatientId = worker.patientId
-                                        currentPatientName = worker.name
-                                        if (worker.status == CsvHelper.STATUS_COMPLETE) {
-                                            isVisit = true
-                                            nav.navigate("symptoms")
-                                        } else {
-                                            // Registered but incomplete: resume where they left off, with
-                                            // every earlier page on the back stack.
-                                            isVisit = false
-                                            val last = Drafts.get(context, "worker:$phone", "route") ?: "demographics"
-                                            val upTo = WORKER_ROUTES.indexOf(last).coerceAtLeast(0)
-                                            WORKER_ROUTES.take(upTo + 1).forEach { nav.navigate(it) }
-                                        }
-                                    },
+                                    onReturningWorker = { _, worker -> openWorker(worker) },
                                     onProfessionalLogin = { role, phone ->
                                         val info = CsvHelper.professionalInfo(context, phone, role)
                                         proPhone = phone
-                                        proName = info?.first ?: ""
-                                        proHealthCentre = info?.second ?: ""
-                                        nav.navigate(roleToRoute(role))
+                                        proName = info?.name ?: ""
+                                        proHealthCentre = info?.healthCentre ?: ""
+                                        if (role == "Contractor") {
+                                            contractorId = info?.proId ?: ""
+                                            nav.navigate("contractor_home")
+                                        } else {
+                                            nav.navigate(roleToRoute(role))
+                                        }
                                     },
                                     onRegisterProfessional = { nav.navigate("pro_registration") }
                                 )
@@ -164,7 +173,10 @@ class MainActivity : ComponentActivity() {
                                     draftKey = workerDraft,
                                     phone = currentPhone,
                                     patientId = currentPatientId,
+                                    contractorId = contractorId,
                                     onRegistered = { id, name ->
+                                        // A labourer's draft was kept under a temporary key until the ID existed.
+                                        if (contractorId.isNotBlank()) Drafts.move(context, workerDraft, "worker:$id")
                                         currentPatientId = id
                                         currentPatientName = name
                                     },
@@ -174,7 +186,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onCancel = {
                                         Drafts.clear(context, workerDraft)
-                                        toLogin()
+                                        if (contractorId.isNotBlank()) nav.popBackStack() else toLogin()
                                     }
                                 )
                             }
@@ -188,21 +200,41 @@ class MainActivity : ComponentActivity() {
                                 TravelPlanScreen(workerDraft, currentPatientId, currentPatientName) { goWorker("symptoms") }
                             }
                             composable("symptoms") {
-                                val visitDraft = "visit:$currentPhone"
                                 SymptomsScreen(
-                                    draftKey = if (isVisit) visitDraft else workerDraft,
+                                    draftKey = workerDraft,
                                     patientId = currentPatientId,
                                     patientName = currentPatientName,
                                     onFinish = { row ->
-                                        if (isVisit) {
-                                            CsvHelper.saveToCsv(context, "Symptoms", CsvHelper.SYMPTOMS_HEADER, row)
-                                            Drafts.clear(context, visitDraft)
-                                            Toast.makeText(context, "Visit saved!", Toast.LENGTH_SHORT).show()
+                                        completeProfile(row)
+                                        if (contractorId.isNotBlank()) {
+                                            nav.popBackStack("contractor_home", inclusive = false)
                                         } else {
-                                            completeProfile(row)
+                                            nav.navigate("home") { popUpTo("login") }
                                         }
-                                        toLogin()
                                     }
+                                )
+                            }
+                            composable("home") {
+                                HomeScreen(currentPatientId, currentPatientName) { nav.navigate(it) }
+                            }
+                            composable("exit") { MovementScreen(exit = true, patientId = currentPatientId) { nav.popBackStack() } }
+                            composable("entry") { MovementScreen(exit = false, patientId = currentPatientId) { nav.popBackStack() } }
+                            composable("unwell") { UnwellScreen(currentPatientId) { nav.popBackStack() } }
+                            composable("family") { PeopleScreen(family = true, patientId = currentPatientId) }
+                            composable("roommate") { PeopleScreen(family = false, patientId = currentPatientId) }
+                            composable("transfer") { TransferSiteScreen(currentPatientId) { nav.popBackStack() } }
+                            composable("contractor_home") {
+                                ContractorHomeScreen(
+                                    contractorId = contractorId,
+                                    contractorName = proName,
+                                    onQuestionnaire = { nav.navigate("contractor") },
+                                    onRegisterLabourer = {
+                                        currentPhone = ""
+                                        currentPatientId = ""
+                                        currentPatientName = ""
+                                        nav.navigate("demographics")
+                                    },
+                                    onOpenLabourer = { openWorker(it) }
                                 )
                             }
                             composable("clinician") {
@@ -218,7 +250,7 @@ class MainActivity : ComponentActivity() {
                                 ResearchLabScreen(draftKey = "pro:$proPhone:Research Lab", initialName = proName, onFinish = { toLogin() })
                             }
                             composable("contractor") {
-                                ContractorScreen(draftKey = "pro:$proPhone:Contractor", initialName = proName, onFinish = { toLogin() })
+                                ContractorScreen(draftKey = "pro:$proPhone:Contractor", initialName = proName, onFinish = { nav.popBackStack() })
                             }
                         }
                     }

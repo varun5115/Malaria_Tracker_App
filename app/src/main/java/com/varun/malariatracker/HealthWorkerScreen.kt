@@ -7,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 
 /** Health Worker questionnaire (follow-up & adherence) — saves one row to HealthWorker.csv. */
 @Composable
@@ -45,7 +44,7 @@ fun HealthWorkerScreen(draftKey: String, initialName: String = "", initialHealth
                 if (p == 0) patientError(context, patientName, patientMobile) else null
             },
             onFinish = {
-                val linkedPatientId = CsvHelper.findWorkerByPhone(context, cleanPhone(patientMobile))?.patientId ?: ""
+                val linkedWorker = CsvHelper.findWorker(context, patientMobile)
                 val reasonValue = when {
                     !reasonApplies -> ""
                     nonAdherenceReason == "Other" -> withOther(nonAdherenceReason, otherReason)
@@ -54,7 +53,7 @@ fun HealthWorkerScreen(draftKey: String, initialName: String = "", initialHealth
 
                 val header = "HealthWorker,HealthCentre,Address,PatientName,PatientMobile,PatientID,FollowUpPf,FollowUpPv,PatientStatus,TreatmentDetails,NonAdherenceReason,FinalOutcome"
                 val rowData = listOf(
-                    workerName, healthCentre, address, patientName, cleanPhone(patientMobile), linkedPatientId,
+                    workerName, healthCentre, address, patientName, linkedWorker?.phone ?: "", linkedWorker?.patientId ?: "",
                     followUpPf.joined(), followUpPv.joined(), patientStatus,
                     treatmentDetails, reasonValue, finalOutcome
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
@@ -76,7 +75,7 @@ fun HealthWorkerScreen(draftKey: String, initialName: String = "", initialHealth
                     LabeledDropdown(label = "Name of the health centre", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
-                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient Mobile Number", keyboardType = KeyboardType.Phone)
+                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
                     Text(text = "Follow-up & Adherence Monitoring", style = MaterialTheme.typography.titleMedium)

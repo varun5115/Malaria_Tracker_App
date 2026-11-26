@@ -63,7 +63,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                 if (p == 0) patientError(context, patientName, patientMobile) else null
             },
             onFinish = {
-                val linkedPatientId = CsvHelper.findWorkerByPhone(context, cleanPhone(patientMobile))?.patientId ?: ""
+                val linkedWorker = CsvHelper.findWorker(context, patientMobile)
                 // Only the branch that applies is saved; the other branch is saved blank.
                 val isAdmitted = admitted == "Yes"
                 val notAdmitted = admitted == "No"
@@ -76,7 +76,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
 
                 val header = "MedicalOfficer,HealthCentre,Address,PatientName,PatientMobile,PatientID,BodyTempC,FeverDuration,KeySymptoms,GeneralCondition,BloodPressure,Comorbidities,TreatmentPrescribed,Admitted,AdmissionSpecies,AdmissionSymptoms,AdmissionSeverity,AdmissionTreatmentCompleted,AdmissionReasonNotCompleted,DischargeDate,DischargeOutcome,Remarks,NotAdmittedTreatmentGiven,HealthWorkerAssigned"
                 val rowData = listOf(
-                    officerName, healthCentre, address, patientName, cleanPhone(patientMobile), linkedPatientId,
+                    officerName, healthCentre, address, patientName, linkedWorker?.phone ?: "", linkedWorker?.patientId ?: "",
                     bodyTemp, feverDuration, symptomsValue, generalCondition, bloodPressure,
                     comorbiditiesValue, treatmentPrescribed, admitted,
                     ifAdmitted(withOther(admissionSpecies, admissionOtherSpecies)),
@@ -103,7 +103,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     LabeledDropdown(label = "Facility Type", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
-                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient Mobile Number", keyboardType = KeyboardType.Phone)
+                    FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
                     Text(text = "Clinical Assessment and Treatment", style = MaterialTheme.typography.titleMedium)

@@ -93,35 +93,63 @@ object CsvHelper {
     // simple split(",") lookup is safe even if a later Name/HealthCentre field
     // contains a comma.
     //
-    //   Workers.csv        -> Phone,PatientID,Status,Name
-    //   Professionals.csv  -> Phone,Role,Name,HealthCentre
+    //   Workers.csv        -> PatientID,Phone,Status,ContractorID,Name
+    //                         (Phone is blank for labourers registered by a contractor)
+    //   Professionals.csv  -> Phone,Role,ProID,Name,HealthCentre
+    //                         (ProID is C0001, C0002, ... for contractors, blank otherwise)
     // ---------------------------------------------------------------------------
 
     /** Registered = first six questions saved; Complete = whole proforma saved. */
     const val STATUS_REGISTERED = "REGISTERED"
     const val STATUS_COMPLETE = "COMPLETE"
 
-    data class WorkerRecord(val patientId: String, val status: String, val name: String)
+    private const val WORKERS_HEADER = "PatientID,Phone,Status,ContractorID,Name"
+    private const val PROFESSIONALS_HEADER = "Phone,Role,ProID,Name,HealthCentre"
+
+    data class WorkerRecord(
+        val patientId: String,
+        val phone: String,
+        val status: String,
+        val contractorId: String,
+        val name: String
+    )
+
+    private fun workerRows(context: Context): List<WorkerRecord> {
+        val f = File(dir(context), "Workers.csv")
+        if (!f.exists()) return emptyList()
+        return f.readLines().drop(1).filter { it.isNotBlank() }
+            .map { it.split(",", limit = 5) }
+            .map { WorkerRecord(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }, it.getOrElse(3) { "" }, unescapeCsv(it.getOrElse(4) { "" })) }
+    }
 
     /** Sequential patient id: P0001, P0002, ... (padding is a minimum width, not a cap). */
     fun nextPatientId(context: Context): String {
-        val f = File(dir(context), "Workers.csv")
-        val count = if (f.exists()) f.readLines().drop(1).count { it.isNotBlank() } else 0
+        val count = workerRows(context).count { it.patientId.startsWith("P") }
         return "P" + (count + 1).toString().padStart(4, '0')
     }
 
-    /** The worker registered with this phone, or null if not registered. */
-    fun findWorkerByPhone(context: Context, phone: String): WorkerRecord? {
-        val f = File(dir(context), "Workers.csv")
-        if (!f.exists()) return null
-        return f.readLines().drop(1)
-            .map { it.split(",", limit = 4) }
-            .firstOrNull { it.getOrNull(0) == phone }
-            ?.let { WorkerRecord(it.getOrNull(1) ?: "", it.getOrNull(2) ?: "", unescapeCsv(it.getOrNull(3) ?: "")) }
+    /** ID for a labourer registered by a contractor: C0001-RAMESHKUMAR-1. */
+    fun nextLabourerId(context: Context, contractorId: String, name: String): String {
+        val n = labourersOf(context, contractorId).size + 1
+        return "$contractorId-${name.uppercase().filter { it in 'A'..'Z' }}-$n"
     }
 
-    fun upsertWorker(context: Context, phone: String, patientId: String, status: String, name: String) {
-        upsertRow(context, "Workers", "Phone,PatientID,Status,Name", phone, "$phone,$patientId,$status,${escapeCsv(name)}")
+    fun labourersOf(context: Context, contractorId: String): List<WorkerRecord> =
+        workerRows(context).filter { it.contractorId == contractorId }
+
+    /** The worker registered with this phone, or null if not registered. */
+    fun findWorkerByPhone(context: Context, phone: String): WorkerRecord? =
+        if (phone.isBlank()) null else workerRows(context).firstOrNull { it.phone == phone }
+
+    fun findWorkerById(context: Context, id: String): WorkerRecord? =
+        workerRows(context).firstOrNull { it.patientId.equals(id.trim(), ignoreCase = true) }
+
+    /** Looks a worker up by Patient ID or by mobile number. */
+    fun findWorker(context: Context, idOrPhone: String): WorkerRecord? =
+        findWorkerById(context, idOrPhone) ?: findWorkerByPhone(context, idOrPhone.filter { !it.isWhitespace() })
+
+    fun upsertWorker(context: Context, patientId: String, phone: String, status: String, contractorId: String, name: String) {
+        upsertRow(context, "Workers", WORKERS_HEADER, patientId, "$patientId,$phone,$status,$contractorId,${escapeCsv(name)}")
     }
 
     // Credentials.csv -> Key,Password, where Key = "<phone>:<role>" and role is "Worker" or a
@@ -139,34 +167,82 @@ object CsvHelper {
             .any { it.getOrNull(0) == "$phone:$role" && it.getOrNull(1) == password }
     }
 
-    /** All professional roles registered against this phone (empty if none). */
-    fun findProfessionalRoles(context: Context, phone: String): List<String> {
+    private fun professionalRows(context: Context): List<List<String>> {
         val f = File(dir(context), "Professionals.csv")
         if (!f.exists()) return emptyList()
-        return f.readLines().drop(1)
-            .map { it.split(",") }
-            .filter { it.getOrNull(0) == phone }
-            .mapNotNull { it.getOrNull(1) }
-            .distinct()
+        return f.readLines().drop(1).filter { it.isNotBlank() }.map { it.split(",", limit = 4) }
     }
 
-    /** (name, healthCentre) for a given phone+role, or null. */
-    fun professionalInfo(context: Context, phone: String, role: String): Pair<String, String>? {
-        val f = File(dir(context), "Professionals.csv")
-        if (!f.exists()) return null
-        return f.readLines().drop(1)
-            .map { it.split(",") }
-            .firstOrNull { it.getOrNull(0) == phone && it.getOrNull(1) == role }
-            ?.let { unescapeCsv(it.getOrNull(2) ?: "") to unescapeCsv(it.getOrNull(3) ?: "") }
-    }
+    /** All professional roles registered against this phone (empty if none). */
+    fun findProfessionalRoles(context: Context, phone: String): List<String> =
+        professionalRows(context).filter { it.getOrNull(0) == phone }.mapNotNull { it.getOrNull(1) }.distinct()
+
+    data class ProfessionalInfo(val proId: String, val name: String, val healthCentre: String)
+
+    fun professionalInfo(context: Context, phone: String, role: String): ProfessionalInfo? =
+        professionalRows(context).firstOrNull { it.getOrNull(0) == phone && it.getOrNull(1) == role }?.let {
+            val rest = parseCsvLine(it.getOrElse(3) { "" })
+            ProfessionalInfo(it.getOrElse(2) { "" }, rest.getOrElse(0) { "" }, rest.getOrElse(1) { "" })
+        }
 
     fun isProfessionalRegistered(context: Context, phone: String, role: String): Boolean =
         findProfessionalRoles(context, phone).contains(role)
 
-    fun registerProfessional(context: Context, phone: String, role: String, name: String, healthCentre: String) {
-        saveToCsv(
-            context, "Professionals", "Phone,Role,Name,HealthCentre",
-            "$phone,$role,${escapeCsv(name)},${escapeCsv(healthCentre)}"
-        )
+    /** Saves the professional and returns their ProID (C#### for contractors, blank otherwise). */
+    fun registerProfessional(context: Context, phone: String, role: String, name: String, healthCentre: String): String {
+        val proId = if (role == "Contractor")
+            "C" + (professionalRows(context).count { it.getOrNull(1) == "Contractor" } + 1).toString().padStart(4, '0')
+        else ""
+        saveToCsv(context, "Professionals", PROFESSIONALS_HEADER, "$phone,$role,$proId,${escapeCsv(name)},${escapeCsv(healthCentre)}")
+        return proId
+    }
+
+    // ---------------------------------------------------------------------------
+    // Dashboard files (one row per submission, PatientID in the third column).
+    // ---------------------------------------------------------------------------
+    const val MOVEMENTS_HEADER = "EntryID,Timestamp,PatientID,Type,Place,Date,Location"
+    const val FAMILY_HEADER = "EntryID,Timestamp,PatientID,Name,Relationship,Age"
+    const val ROOMMATES_HEADER = "EntryID,Timestamp,PatientID,Name,Age"
+    const val UNWELL_HEADER = "EntryID,Timestamp,PatientID,WhoUnwell,Symptoms,Location"
+    const val SITE_TRANSFERS_HEADER = "EntryID,Timestamp,PatientID,SiteName,Location"
+
+    /** Splits one CSV line, honouring quoted fields. */
+    fun parseCsvLine(line: String): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                quoted && c == '"' && line.getOrNull(i + 1) == '"' -> { cur.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                !quoted && c == ',' -> { out += cur.toString(); cur.clear() }
+                else -> cur.append(c)
+            }
+            i++
+        }
+        out += cur.toString()
+        return out
+    }
+
+    /** Rows of [fileName] (parsed, header skipped) whose [column] equals [value]. */
+    fun readRows(context: Context, fileName: String, column: Int, value: String): List<List<String>> {
+        val f = File(dir(context), "$fileName.csv")
+        if (!f.exists()) return emptyList()
+        return f.readLines().drop(1).filter { it.isNotBlank() }.map { parseCsvLine(it) }.filter { it.getOrNull(column) == value }
+    }
+
+    /** Sets one column of the row whose first column is [key]; does nothing if there is no such row. */
+    fun updateField(context: Context, fileName: String, key: String, column: Int, value: String) {
+        val f = File(dir(context), "$fileName.csv")
+        if (!f.exists()) return
+        val lines = f.readLines().filter { it.isNotBlank() }
+        val updated = lines.mapIndexed { i, line ->
+            val fields = parseCsvLine(line)
+            if (i == 0 || fields.firstOrNull() != key || column >= fields.size) line
+            else fields.toMutableList().also { it[column] = value }.joinToString(",") { escapeCsv(it) }
+        }
+        f.writeText(updated.joinToString("\n", postfix = "\n"))
     }
 }
