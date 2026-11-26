@@ -7,6 +7,14 @@
 --     not supplied, MySQL fills them with UUID().
 --   * Workers are keyed by patient_code (e.g. P0001), assigned by the
 --     server at registration via CALL next_patient_code(@code).
+--     Labourers registered by a contractor have no phone and no login:
+--     workers.user_id is NULL, the name is in workers.name_enc, and the
+--     code is <contractor_code>-<NAME>-<n> (e.g. C0001-RAMESHKUMAR-1),
+--     built by the API.
+--   * Contractors get contractor_code C0001, C0002, ... via
+--     CALL next_contractor_code(@code), stored on their user_roles row.
+--   * Dashboard tiles (Exit/Entry, Family, Roommate, Not Feeling Well,
+--     Transfer Site) append rows to section 4b.
 --   * Phone numbers live only in `users`: phone_hash (SHA-256/HMAC hex,
 --     used for login lookup) + phone_enc (encrypted by the API).
 --   * *_enc columns hold values encrypted by the API before insert.
@@ -86,12 +94,14 @@ CREATE TABLE user_roles (
   user_id      CHAR(36)         NOT NULL,
   role_id      TINYINT UNSIGNED NOT NULL,
   facility_id  INT UNSIGNED     NULL,
+  contractor_code VARCHAR(16)   NULL,   -- C0001, ... (Contractor role only)
   created_at   DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   created_by   CHAR(36)         NULL,
   deleted_at   DATETIME         NULL,
   PRIMARY KEY (user_id, role_id),
-  CONSTRAINT fk_user_roles_user       FOREIGN KEY (user_id)     REFERENCES users (user_id),
+  UNIQUE KEY uq_user_roles_contractor_code (contractor_code),
+  CONSTRAINT fk_user_roles_user      FOREIGN KEY (user_id)     REFERENCES users (user_id),
   CONSTRAINT fk_user_roles_role       FOREIGN KEY (role_id)     REFERENCES roles (role_id),
   CONSTRAINT fk_user_roles_facility   FOREIGN KEY (facility_id) REFERENCES facilities (facility_id),
   CONSTRAINT fk_user_roles_created_by FOREIGN KEY (created_by)  REFERENCES users (user_id)
@@ -119,7 +129,7 @@ CREATE TABLE audit_logs (
   user_id     CHAR(36)        NULL,
   action      VARCHAR(30)     NOT NULL,   -- e.g. create, update, delete, view, login
   table_name  VARCHAR(64)     NULL,
-  record_id   VARCHAR(36)     NULL,
+  record_id   VARCHAR(64)     NULL,   -- wide enough for labourer patient codes
   details     JSON            NULL,
   logged_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (log_id),
@@ -138,9 +148,18 @@ CREATE TABLE patient_code_seq (
   PRIMARY KEY (seq)
 ) ENGINE=InnoDB;
 
+-- Counter behind contractor_code. Use CALL next_contractor_code(@code).
+CREATE TABLE contractor_code_seq (
+  seq         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (seq)
+) ENGINE=InnoDB;
+
 CREATE TABLE workers (
-  patient_code    VARCHAR(16)     NOT NULL,
-  user_id         CHAR(36)        NOT NULL,
+  patient_code    VARCHAR(64)     NOT NULL,
+  user_id         CHAR(36)        NULL,   -- NULL for labourers registered by a contractor (no phone, no login)
+  name_enc        VARBINARY(512)  NULL,   -- name when there is no users row
+  registered_by_contractor CHAR(36) NULL,
   dob             DATE            NULL,
   age             TINYINT UNSIGNED NULL,
   gender          ENUM('male','female','other') NULL,
@@ -167,13 +186,16 @@ CREATE TABLE workers (
   deleted_at      DATETIME        NULL,
   PRIMARY KEY (patient_code),
   UNIQUE KEY uq_workers_user (user_id),
+  KEY ix_workers_contractor (registered_by_contractor),
+  CONSTRAINT ck_workers_identity   CHECK (user_id IS NOT NULL OR name_enc IS NOT NULL),
   CONSTRAINT fk_workers_user       FOREIGN KEY (user_id)    REFERENCES users (user_id),
+  CONSTRAINT fk_workers_contractor FOREIGN KEY (registered_by_contractor) REFERENCES users (user_id),
   CONSTRAINT fk_workers_created_by FOREIGN KEY (created_by) REFERENCES users (user_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE worker_addresses (
   id            CHAR(36)        NOT NULL DEFAULT (UUID()),
-  patient_code  VARCHAR(16)     NOT NULL,
+  patient_code  VARCHAR(64)     NOT NULL,
   address_type  ENUM('present','permanent') NOT NULL,
   address_enc   VARBINARY(1024) NOT NULL,
   created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -187,7 +209,7 @@ CREATE TABLE worker_addresses (
 
 CREATE TABLE worker_worksite (
   id            CHAR(36)     NOT NULL DEFAULT (UUID()),
-  patient_code  VARCHAR(16)  NOT NULL,
+  patient_code  VARCHAR(64)  NOT NULL,
   worksite_id   INT UNSIGNED NOT NULL,
   from_date     DATE         NULL,
   to_date       DATE         NULL,
@@ -203,7 +225,7 @@ CREATE TABLE worker_worksite (
 
 -- Section II – Past history of malaria (one row per worker).
 CREATE TABLE malaria_history (
-  patient_code       VARCHAR(16) NOT NULL,
+  patient_code       VARCHAR(64) NOT NULL,
   diagnosed_before   ENUM('yes','no','dont_know') NULL,
   times_last_2y      TINYINT UNSIGNED NULL,
   last_detection     ENUM('le_1_year','1_2_years','dont_know') NULL,
@@ -222,22 +244,24 @@ CREATE TABLE malaria_history (
   CONSTRAINT fk_malaria_history_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
 ) ENGINE=InnoDB;
 
--- Section IV (past travel), Section V (planned travel) and contractor
--- traveller details. created_by records who entered the row.
+-- Section IV (stay in Goa), Section V-A (planned travel), Section V-B
+-- (travel in the past 3 months) and contractor traveller details.
+-- created_by records who entered the row.
 CREATE TABLE travel_records (
   id                     CHAR(36)    NOT NULL DEFAULT (UUID()),
-  patient_code           VARCHAR(16) NOT NULL,
-  travel_type            ENUM('past','planned') NOT NULL,
-  -- Section IV (past)
+  patient_code           VARCHAR(64) NOT NULL,
+  travel_type            ENUM('section_iv','planned','past_3_months') NOT NULL,
+  -- Section IV
   stay_duration_goa      ENUM('le_1_month','1_6_months','ge_6_months') NULL,
-  travelled_outside_goa  BOOLEAN NULL,
-  states_visited         VARCHAR(255) NULL,
   home_stay_duration     ENUM('7_days','14_days','le_1_month','other') NULL,
   fever_before_coming    ENUM('yes','no','dont_know') NULL,
-  -- Section V (planned) / contractor travel details
+  -- Section V-A (planned) / V-B (past 3 months) / contractor travel details
+  planning_to_travel     BOOLEAN NULL,   -- V-A
+  travelled_past_3_months BOOLEAN NULL,  -- V-B
   departure_date         DATE NULL,
   return_date            DATE NULL,
-  fever_during_travel    BOOLEAN NULL,
+  places                 VARCHAR(255) NULL,
+  fever_during_travel    BOOLEAN NULL,   -- V-B: fever or malaria
   treatment_given        BOOLEAN NULL,
   full_course_completed  BOOLEAN NULL,
   place_of_treatment     VARCHAR(255) NULL,
@@ -252,7 +276,7 @@ CREATE TABLE travel_records (
 
 -- Anonymised ID for research use.
 CREATE TABLE worker_mapping (
-  patient_code  VARCHAR(16) NOT NULL,
+  patient_code  VARCHAR(64) NOT NULL,
   research_id   VARCHAR(20) NOT NULL,
   created_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -270,7 +294,7 @@ CREATE TABLE worker_mapping (
 
 CREATE TABLE health_events (
   event_id       CHAR(36)     NOT NULL DEFAULT (UUID()),
-  patient_code   VARCHAR(16)  NOT NULL,
+  patient_code   VARCHAR(64)  NOT NULL,
   facility_id    INT UNSIGNED NULL,
   event_type     ENUM('malaria_episode','fever_screening','other') NOT NULL DEFAULT 'malaria_episode',
   opened_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -445,7 +469,7 @@ CREATE TABLE followups (
 -- Contractor questionnaire (travel details go to travel_records).
 CREATE TABLE contractor_reports (
   id                CHAR(36)     NOT NULL DEFAULT (UUID()),
-  patient_code      VARCHAR(16)  NOT NULL,
+  patient_code      VARCHAR(64)  NOT NULL,
   worksite_id       INT UNSIGNED NULL,
   contractor_id     CHAR(36)     NOT NULL,
   diagnosis_status  ENUM('pv','pf','pv_pf','other') NULL,
@@ -466,7 +490,7 @@ CREATE TABLE contractor_reports (
 CREATE TABLE assignments (
   id               CHAR(36)    NOT NULL DEFAULT (UUID()),
   event_id         CHAR(36)    NOT NULL,
-  patient_code     VARCHAR(16) NOT NULL,
+  patient_code     VARCHAR(64) NOT NULL,
   staff_id         CHAR(36)    NOT NULL,
   assignment_type  ENUM('followup','treatment','other') NOT NULL DEFAULT 'followup',
   assigned_at      DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -484,7 +508,7 @@ CREATE TABLE assignments (
 -- Placeholder for future alerts.
 CREATE TABLE alerts (
   id              CHAR(36)     NOT NULL DEFAULT (UUID()),
-  patient_code    VARCHAR(16)  NOT NULL,
+  patient_code    VARCHAR(64)  NOT NULL,
   event_id        CHAR(36)     NULL,
   target_user_id  CHAR(36)     NULL,
   alert_type      VARCHAR(40)  NOT NULL,
@@ -502,18 +526,113 @@ CREATE TABLE alerts (
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
--- 5. patient_code generator
+-- 4b. Labourer dashboard (one row per tile submission)
+-- ---------------------------------------------------------------------
+
+-- Exit from Goa / Entry in Goa.
+CREATE TABLE movements (
+  id            CHAR(36)     NOT NULL DEFAULT (UUID()),
+  patient_code  VARCHAR(64)  NOT NULL,
+  direction     ENUM('exit','entry') NOT NULL,
+  place         VARCHAR(255) NULL,   -- where going (exit) / coming from (entry)
+  travel_date   DATE         NULL,
+  location      VARCHAR(255) NULL,   -- device location "lat,lng"
+  reported_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by    CHAR(36)     NULL,
+  deleted_at    DATETIME     NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_movements_worker     FOREIGN KEY (patient_code) REFERENCES workers (patient_code),
+  CONSTRAINT fk_movements_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE family_members (
+  id            CHAR(36)       NOT NULL DEFAULT (UUID()),
+  patient_code  VARCHAR(64)    NOT NULL,
+  name_enc      VARBINARY(512) NOT NULL,
+  relationship  VARCHAR(100)   NULL,   -- Spouse, Child, Parent, Sibling, "Other (text)"
+  age           TINYINT UNSIGNED NULL,
+  reported_at   DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by    CHAR(36)       NULL,
+  deleted_at    DATETIME       NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_family_members_worker     FOREIGN KEY (patient_code) REFERENCES workers (patient_code),
+  CONSTRAINT fk_family_members_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE roommates (
+  id            CHAR(36)       NOT NULL DEFAULT (UUID()),
+  patient_code  VARCHAR(64)    NOT NULL,
+  name_enc      VARBINARY(512) NOT NULL,
+  age           TINYINT UNSIGNED NULL,
+  reported_at   DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by    CHAR(36)       NULL,
+  deleted_at    DATETIME       NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_roommates_worker     FOREIGN KEY (patient_code) REFERENCES workers (patient_code),
+  CONSTRAINT fk_roommates_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
+) ENGINE=InnoDB;
+
+-- Not Feeling Well.
+CREATE TABLE unwell_reports (
+  id            CHAR(36)     NOT NULL DEFAULT (UUID()),
+  patient_code  VARCHAR(64)  NOT NULL,
+  who           JSON         NULL,   -- ["Self","Family","Roommate"]
+  symptoms      JSON         NULL,
+  location      VARCHAR(255) NULL,
+  reported_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by    CHAR(36)     NULL,
+  deleted_at    DATETIME     NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_unwell_reports_worker     FOREIGN KEY (patient_code) REFERENCES workers (patient_code),
+  CONSTRAINT fk_unwell_reports_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
+) ENGINE=InnoDB;
+
+-- Transfer Site. The API also updates workers.construction_site.
+CREATE TABLE site_transfers (
+  id            CHAR(36)     NOT NULL DEFAULT (UUID()),
+  patient_code  VARCHAR(64)  NOT NULL,
+  site_name     VARCHAR(120) NOT NULL,
+  location      VARCHAR(255) NULL,
+  reported_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by    CHAR(36)     NULL,
+  deleted_at    DATETIME     NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_site_transfers_worker     FOREIGN KEY (patient_code) REFERENCES workers (patient_code),
+  CONSTRAINT fk_site_transfers_created_by FOREIGN KEY (created_by)   REFERENCES users (user_id)
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------
+-- 5. patient_code and contractor_code generators
 -- ---------------------------------------------------------------------
 -- Returns P0001, P0002, ... The 4 is a minimum width, not a cap
 -- (P10000 follows P9999).
 
 DELIMITER $$
-CREATE PROCEDURE next_patient_code(OUT p_code VARCHAR(16))
+CREATE PROCEDURE next_patient_code(OUT p_code VARCHAR(64))
 BEGIN
   DECLARE n INT UNSIGNED;
   INSERT INTO patient_code_seq () VALUES ();
   SET n = LAST_INSERT_ID();
   SET p_code = CONCAT('P', LPAD(n, GREATEST(4, CHAR_LENGTH(n)), '0'));
+END$$
+
+-- Returns C0001, C0002, ... for contractors (same width rule).
+CREATE PROCEDURE next_contractor_code(OUT c_code VARCHAR(16))
+BEGIN
+  DECLARE n INT UNSIGNED;
+  INSERT INTO contractor_code_seq () VALUES ();
+  SET n = LAST_INSERT_ID();
+  SET c_code = CONCAT('C', LPAD(n, GREATEST(4, CHAR_LENGTH(n)), '0'));
 END$$
 DELIMITER ;
 
