@@ -5,7 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 
-/** Section IV – migration and travel history. The row is kept in the draft until the proforma is completed. */
+/** Section IV – migration and travel history, the last page of the proforma ("Save & Finish" completes it). */
 @Composable
 fun TravelHistoryScreen(draftKey: String, patientId: String, patientName: String, onNavigateNext: () -> Unit) {
     val context = LocalContext.current
@@ -17,7 +17,14 @@ fun TravelHistoryScreen(draftKey: String, patientId: String, patientName: String
         pageCount = 1,
         page = 0,
         onPageChange = {},
-        finishLabel = "Continue",
+        finishLabel = "Save & Finish",
+        validatePage = {
+            missing(
+                "1. How long have you been in Goa this time?" to stayDuration,
+                "2. Duration of last stay in home state" to homeStayDuration,
+                "3. Did you have fever or malaria in the last 3 months before coming to Goa?" to feverBeforeComing
+            )
+        },
         onFinish = {
             val rowData = listOf(
                 patientId, stayDuration, homeStayDuration, feverBeforeComing
@@ -26,9 +33,9 @@ fun TravelHistoryScreen(draftKey: String, patientId: String, patientName: String
             onNavigateNext()
         },
         header = {
-            Text(text = "Travel History", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "Patient: $patientName", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Text(text = "ID: $patientId", color = MaterialTheme.colorScheme.secondary)
+            Text(text = "🧳  " + t("Travel History"), style = MaterialTheme.typography.headlineMedium)
+            Text(text = t("Patient") + ": $patientName", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(text = t("Patient ID") + ": $patientId", color = MaterialTheme.colorScheme.secondary)
         }
     ) {
         RadioGroup(

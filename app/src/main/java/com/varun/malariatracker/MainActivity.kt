@@ -3,6 +3,7 @@ package com.varun.malariatracker
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import com.varun.malariatracker.ui.theme.MalariaTrackerTheme
 
 /** Worker proforma screens in page order; used to rebuild the back stack when a worker resumes. */
-private val WORKER_ROUTES = listOf("demographics", "medical", "travel", "travel_plan", "symptoms")
+private val WORKER_ROUTES = listOf("demographics", "medical", "travel")
 
 private fun roleToRoute(role: String): String = when (role) {
     "Clinician" -> "clinician"
@@ -41,6 +42,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val firstOpen = Lang.isUnset(this)
+        Lang.init(this)
+        // First open: ask for location through the normal Android popup (NIMR #3).
+        // Screens that need the location ask again, or point to Settings, if it was refused.
+        if (firstOpen && savedInstanceState == null && !hasLocationPermission(this)) {
+            registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}.launch(LOCATION_PERMISSIONS)
+        }
         setContent {
             MalariaTrackerTheme {
                 Surface(
@@ -97,52 +105,62 @@ class MainActivity : ComponentActivity() {
                             nav.navigate("home")
                         } else {
                             val last = Drafts.get(context, workerDraftFor(worker.phone, worker.patientId), "route") ?: "demographics"
-                            val upTo = WORKER_ROUTES.indexOf(last).coerceAtLeast(0)
+                            // Routes since removed from the proforma (Section V, Symptoms) resume at the last page.
+                            val upTo = WORKER_ROUTES.indexOf(last).let { if (it < 0) WORKER_ROUTES.lastIndex else it }
                             WORKER_ROUTES.take(upTo + 1).forEach { nav.navigate(it) }
                         }
                     }
 
                     // End of the proforma: write every section, mark the worker complete, drop the draft.
-                    fun completeProfile(symptomsRow: String) {
+                    fun completeProfile() {
                         listOf(
                             "Demographics" to CsvHelper.DEMOGRAPHICS_HEADER,
                             "MedicalHistory" to CsvHelper.MEDICAL_HEADER,
-                            "TravelHistory" to CsvHelper.TRAVEL_HEADER,
-                            "TravelPlan" to CsvHelper.TRAVEL_PLAN_HEADER
+                            "TravelHistory" to CsvHelper.TRAVEL_HEADER
                         ).forEach { (file, header) ->
                             Drafts.get(context, workerDraft, "row:$file")?.let {
                                 CsvHelper.upsertRow(context, file, header, currentPatientId, it)
                             }
                         }
-                        CsvHelper.saveToCsv(context, "Symptoms", CsvHelper.SYMPTOMS_HEADER, symptomsRow)
                         CsvHelper.upsertWorker(context, currentPatientId, currentPhone, CsvHelper.STATUS_COMPLETE, contractorId, currentPatientName)
                         Drafts.clear(context, workerDraft)
-                        Toast.makeText(context, "Profile complete!", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, t("Profile complete!"), Toast.LENGTH_LONG).show()
                     }
 
                     // safeDrawingPadding keeps content clear of the status bar and the keyboard.
                     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                        if (currentRoute != null && currentRoute != "login") {
+                        if (currentRoute != null && currentRoute != "login" && nav.previousBackStackEntry != null) {
                             val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                             TextButton(
                                 onClick = { dispatcher?.onBackPressed() },
                                 modifier = Modifier.padding(start = 4.dp)
                             ) {
-                                Text("← Back")
+                                Text("← " + t("Back"))
                             }
                         }
 
                         NavHost(
                             navController = nav,
-                            startDestination = "login",
+                            startDestination = if (firstOpen) "language" else "login",
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
                                 // Tapping outside a field closes the keyboard.
                                 .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
                         ) {
+                            composable("language") {
+                                LanguageScreen {
+                                    // First open continues to login; otherwise return to where the 🌐 button was.
+                                    if (nav.previousBackStackEntry == null) {
+                                        nav.navigate("login") { popUpTo("language") { inclusive = true } }
+                                    } else {
+                                        nav.popBackStack()
+                                    }
+                                }
+                            }
                             composable("login") {
                                 LoginScreen(
+                                    onLanguage = { nav.navigate("language") },
                                     onNewWorker = { phone ->
                                         currentPhone = phone
                                         currentPatientId = ""
@@ -194,28 +212,17 @@ class MainActivity : ComponentActivity() {
                                 MedicalHistoryScreen(workerDraft, currentPatientId, currentPatientName) { goWorker("travel") }
                             }
                             composable("travel") {
-                                TravelHistoryScreen(workerDraft, currentPatientId, currentPatientName) { goWorker("travel_plan") }
-                            }
-                            composable("travel_plan") {
-                                TravelPlanScreen(workerDraft, currentPatientId, currentPatientName) { goWorker("symptoms") }
-                            }
-                            composable("symptoms") {
-                                SymptomsScreen(
-                                    draftKey = workerDraft,
-                                    patientId = currentPatientId,
-                                    patientName = currentPatientName,
-                                    onFinish = { row ->
-                                        completeProfile(row)
-                                        if (contractorId.isNotBlank()) {
-                                            nav.popBackStack("contractor_home", inclusive = false)
-                                        } else {
-                                            nav.navigate("home") { popUpTo("login") }
-                                        }
+                                TravelHistoryScreen(workerDraft, currentPatientId, currentPatientName) {
+                                    completeProfile()
+                                    if (contractorId.isNotBlank()) {
+                                        nav.popBackStack("contractor_home", inclusive = false)
+                                    } else {
+                                        nav.navigate("home") { popUpTo("login") }
                                     }
-                                )
+                                }
                             }
                             composable("home") {
-                                HomeScreen(currentPatientId, currentPatientName) { nav.navigate(it) }
+                                HomeScreen(currentPatientId, currentPatientName, onLanguage = { nav.navigate("language") }) { nav.navigate(it) }
                             }
                             composable("exit") { MovementScreen(exit = true, patientId = currentPatientId) { nav.popBackStack() } }
                             composable("entry") { MovementScreen(exit = false, patientId = currentPatientId) { nav.popBackStack() } }

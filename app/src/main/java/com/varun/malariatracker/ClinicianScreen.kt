@@ -60,7 +60,43 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
             onPageChange = { page = it },
             finishLabel = "Save Record",
             validatePage = { p ->
-                if (p == 0) patientError(context, patientName, patientMobile) else null
+                when (p) {
+                    0 -> missing(
+                        "Name of the Medical Officer" to officerName,
+                        "Facility Type" to healthCentre,
+                        "Address" to address
+                    ) ?: patientError(context, patientName, patientMobile)
+                    1 -> missing(
+                        "1. Body temperature (°C)" to bodyTemp,
+                        "2. Duration of fever (as reported)" to feverDuration,
+                        "3. Key symptoms (multiple select)" to (symptoms + listOfNotNull(otherSymptom.ifBlank { null }))
+                    )
+                    2 -> missing(
+                        "4. General condition" to generalCondition,
+                        "5. Blood pressure (mmHg)" to bloodPressure,
+                        "6. Co-morbidities" to (comorbidities + listOfNotNull(otherComorbidity.ifBlank { null })),
+                        "7. Treatment Prescribed" to treatmentPrescribed
+                    )
+                    3 -> missing("8. Patient admitted" to admitted) ?: when (admitted) {
+                        "Yes" -> missing(
+                            "Species / diagnosis at admission" to admissionSpecies,
+                            "Specify" to (if (admissionSpecies == "Other") admissionOtherSpecies else "-"),
+                            "Symptoms at the time of admission (tick all that apply)" to (admissionSymptoms + listOfNotNull(admissionOtherSymptom.ifBlank { null }))
+                        )
+                        else -> missing(
+                            "Treatment given?" to notAdmittedTreatmentGiven,
+                            "Health Worker assigned for follow-up?" to healthWorkerAssigned
+                        )
+                    }
+                    else -> missing(
+                        "Clinical severity at admission" to admissionSeverity,
+                        "Treatment completed during admission?" to admissionTreatmentCompleted,
+                        "If not completed, reason" to (if (admissionTreatmentCompleted.isNotBlank() && admissionTreatmentCompleted != fullCourse) admissionReasonNotCompleted else "-"),
+                        "Date of discharge / transfer" to fullDate(dischargeDate),
+                        "Outcome at discharge" to dischargeOutcome,
+                        "Specify" to (if (dischargeOutcome == "Other") dischargeOtherOutcome else "-")
+                    )
+                }
             },
             onFinish = {
                 val linkedWorker = CsvHelper.findWorker(context, patientMobile)
@@ -87,18 +123,18 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
                 CsvHelper.saveToCsv(context, "Clinician", header, rowData)
-                Toast.makeText(context, "Clinician record saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t("Clinician record saved!"), Toast.LENGTH_SHORT).show()
                 Drafts.clear(context, draftKey)
                 onFinish()
             },
-            header = { Text(text = "Clinician Questionnaire", style = MaterialTheme.typography.headlineMedium) },
+            header = { Text(text = t("Clinician Questionnaire"), style = MaterialTheme.typography.headlineMedium) },
             footer = {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text("Clear form") }
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text(t("Clear form")) }
             }
         ) { p ->
             when (p) {
                 0 -> {
-                    Text(text = "General & Administrative Information", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("General & Administrative Information"), style = MaterialTheme.typography.titleMedium)
                     FormField(value = officerName, onValueChange = { officerName = it }, label = "Name of the Medical Officer")
                     LabeledDropdown(label = "Facility Type", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
@@ -106,7 +142,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
-                    Text(text = "Clinical Assessment and Treatment", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("Clinical Assessment and Treatment"), style = MaterialTheme.typography.titleMedium)
                     FormField(value = bodyTemp, onValueChange = { bodyTemp = it }, label = "1. Body temperature (°C)", keyboardType = KeyboardType.Decimal)
                     RadioGroup(
                         title = "2. Duration of fever (as reported)",
@@ -120,7 +156,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                         selected = symptoms,
                         onToggle = { opt, on -> symptoms = symptoms.toggle(opt, on) }
                     )
-                    FormField(value = otherSymptom, onValueChange = { otherSymptom = it }, label = "Other symptoms (specify)")
+                    FormField(value = otherSymptom, onValueChange = { otherSymptom = it }, label = "Other symptoms (specify)", required = false)
                 }
                 2 -> {
                     RadioGroup(
@@ -136,7 +172,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                         selected = comorbidities,
                         onToggle = { opt, on -> comorbidities = comorbidities.toggle(opt, on) }
                     )
-                    FormField(value = otherComorbidity, onValueChange = { otherComorbidity = it }, label = "Other co-morbidity (specify)")
+                    FormField(value = otherComorbidity, onValueChange = { otherComorbidity = it }, label = "Other co-morbidity (specify)", required = false)
                     FormField(value = treatmentPrescribed, onValueChange = { treatmentPrescribed = it }, label = "7. Treatment Prescribed")
                 }
                 3 -> {
@@ -147,7 +183,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                         onSelect = { admitted = it }
                     )
                     if (admitted == "Yes") {
-                        Text(text = "A. If admitted = Yes", style = MaterialTheme.typography.titleMedium)
+                        Text(text = t("A. If admitted = Yes"), style = MaterialTheme.typography.titleMedium)
                         RadioGroup(
                             title = "Species / diagnosis at admission",
                             options = listOf("P. falciparum (Pf)", "P. vivax (Pv)", "Mixed (Pf + Pv)", "Other"),
@@ -163,9 +199,9 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                             selected = admissionSymptoms,
                             onToggle = { opt, on -> admissionSymptoms = admissionSymptoms.toggle(opt, on) }
                         )
-                        FormField(value = admissionOtherSymptom, onValueChange = { admissionOtherSymptom = it }, label = "Other symptom (specify)")
+                        FormField(value = admissionOtherSymptom, onValueChange = { admissionOtherSymptom = it }, label = "Other symptom (specify)", required = false)
                     } else if (admitted == "No") {
-                        Text(text = "B. If admitted = No", style = MaterialTheme.typography.titleMedium)
+                        Text(text = t("B. If admitted = No"), style = MaterialTheme.typography.titleMedium)
                         RadioGroup(
                             title = "Treatment given?",
                             options = listOf("Yes", "No"),
@@ -181,7 +217,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     }
                 }
                 else -> {
-                    Text(text = "A. If admitted = Yes (continued)", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("A. If admitted = Yes (continued)"), style = MaterialTheme.typography.titleMedium)
                     RadioGroup(
                         title = "Clinical severity at admission",
                         options = listOf("Mild Malaria", "Severe Malaria"),
@@ -207,7 +243,7 @@ fun ClinicianScreen(draftKey: String, initialName: String = "", initialHealthCen
                     if (dischargeOutcome == "Other") {
                         FormField(value = dischargeOtherOutcome, onValueChange = { dischargeOtherOutcome = it }, label = "Specify")
                     }
-                    FormField(value = remarks, onValueChange = { remarks = it }, label = "Remarks")
+                    FormField(value = remarks, onValueChange = { remarks = it }, label = "Remarks", required = false)
                 }
             }
         }

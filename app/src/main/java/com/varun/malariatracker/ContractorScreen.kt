@@ -29,19 +29,19 @@ fun ContractorHomeScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "Contractor", style = MaterialTheme.typography.headlineMedium)
-        Text(text = "$contractorName  ·  ID: $contractorId", color = MaterialTheme.colorScheme.secondary)
-        Button(onClick = onQuestionnaire, modifier = Modifier.fillMaxWidth()) { Text("Contractor Questionnaire") }
-        Button(onClick = onRegisterLabourer, modifier = Modifier.fillMaxWidth()) { Text("Register a Labourer") }
+        Text(text = "👷  " + t("Contractor"), style = MaterialTheme.typography.headlineMedium)
+        Text(text = "$contractorName  ·  " + t("ID") + ": $contractorId", color = MaterialTheme.colorScheme.secondary)
+        Button(onClick = onQuestionnaire, modifier = Modifier.fillMaxWidth()) { Text(t("Contractor Questionnaire")) }
+        Button(onClick = onRegisterLabourer, modifier = Modifier.fillMaxWidth()) { Text(t("Register a Labourer")) }
         Spacer(modifier = Modifier.height(8.dp))
-        Text(text = "My labourers", style = MaterialTheme.typography.titleMedium)
-        if (labourers.isEmpty()) Text(text = "No labourers registered yet.", color = MaterialTheme.colorScheme.secondary)
+        Text(text = t("My labourers"), style = MaterialTheme.typography.titleMedium)
+        if (labourers.isEmpty()) Text(text = t("No labourers registered yet."), color = MaterialTheme.colorScheme.secondary)
         labourers.forEach { w ->
             OutlinedCard(onClick = { onOpenLabourer(w) }, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(text = w.name, style = MaterialTheme.typography.titleMedium)
                     Text(text = w.patientId, color = MaterialTheme.colorScheme.secondary)
-                    Text(text = if (w.status == CsvHelper.STATUS_COMPLETE) "Proforma complete" else "Proforma in progress")
+                    Text(text = t(if (w.status == CsvHelper.STATUS_COMPLETE) "Proforma complete" else "Proforma in progress"))
                 }
             }
         }
@@ -81,7 +81,23 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
             onPageChange = { page = it },
             finishLabel = "Save Record",
             validatePage = { p ->
-                if (p == 0) patientError(context, patientName, patientMobile) else null
+                when (p) {
+                    0 -> missing(
+                        "Name of the contractor" to contractorName,
+                        "Name of the construction site" to constructionSite,
+                        "District" to district,
+                        "Area" to area
+                    ) ?: patientError(context, patientName, patientMobile)
+                    else -> missing(
+                        "1. Malaria diagnosis status" to diagnosisStatus,
+                        "Specify" to (if (diagnosisStatus == "Other") otherDiagnosis else "-"),
+                        "2. Treatment status" to treatmentStatus,
+                        "Name of the traveller planning to visit outside Goa" to travellerName,
+                        "Traveller Mobile / Name / ID" to travellerContact,
+                        "Date of visit outside Goa" to fullDate(dateVisitOutside),
+                        "Date of return inside Goa" to fullDate(dateReturnInside)
+                    )
+                }
             },
             onFinish = {
                 val linkedWorker = CsvHelper.findWorker(context, patientMobile)
@@ -95,18 +111,18 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
                 CsvHelper.saveToCsv(context, "Contractor", header, rowData)
-                Toast.makeText(context, "Contractor record saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t("Contractor record saved!"), Toast.LENGTH_SHORT).show()
                 Drafts.clear(context, draftKey)
                 onFinish()
             },
-            header = { Text(text = "Contractor Questionnaire", style = MaterialTheme.typography.headlineMedium) },
+            header = { Text(text = t("Contractor Questionnaire"), style = MaterialTheme.typography.headlineMedium) },
             footer = {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text("Clear form") }
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text(t("Clear form")) }
             }
         ) { p ->
             when (p) {
                 0 -> {
-                    Text(text = "General & Administrative Information", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("General & Administrative Information"), style = MaterialTheme.typography.titleMedium)
                     FormField(value = contractorName, onValueChange = { contractorName = it }, label = "Name of the contractor")
                     FormField(value = constructionSite, onValueChange = { constructionSite = it }, label = "Name of the construction site")
                     FormField(value = district, onValueChange = { district = it }, label = "District")
@@ -131,7 +147,7 @@ fun ContractorScreen(draftKey: String, initialName: String = "", onFinish: () ->
                         onSelect = { treatmentStatus = it }
                     )
 
-                    Text(text = "Section I – Travel details of worker (in and outside Goa)", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("Section I – Travel details of worker (in and outside Goa)"), style = MaterialTheme.typography.titleMedium)
                     FormField(value = travellerName, onValueChange = { travellerName = it }, label = "Name of the traveller planning to visit outside Goa")
                     FormField(value = travellerContact, onValueChange = { travellerContact = it }, label = "Traveller Mobile / Name / ID")
                     DateField(value = dateVisitOutside, onValueChange = { dateVisitOutside = it }, label = "Date of visit outside Goa")

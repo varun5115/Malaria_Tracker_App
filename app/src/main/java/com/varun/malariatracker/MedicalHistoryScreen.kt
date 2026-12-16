@@ -10,7 +10,12 @@ import androidx.compose.ui.text.input.KeyboardType
  * Section II – past history of malaria. Q2–Q8 are about the past episode, so they are
  * shown (and saved) only when Q1 is "Yes". The last page holds the four general
  * questions (mobile brand, qualification, repellent, mosquito net), which always show.
+ * Every visible question is required except Mobile Brand.
  */
+private val QUALIFICATIONS = listOf(
+    "Illiterate", "Class 1–4", "Class 5–10", "Up to Class 12", "Graduation", "Postgraduation and above"
+)
+
 @Composable
 fun MedicalHistoryScreen(draftKey: String, patientId: String, patientName: String, onNavigateNext: () -> Unit) {
     val context = LocalContext.current
@@ -42,7 +47,27 @@ fun MedicalHistoryScreen(draftKey: String, patientId: String, patientName: Strin
         page = page,
         onPageChange = { page = it },
         finishLabel = "Continue to Travel History",
-        validatePage = { p -> if (p == 0 && diagnosedMalaria.isBlank()) "Please answer question 1" else null },
+        validatePage = { p ->
+            when {
+                p == generalPage -> missing(
+                    "Qualification" to qualification,
+                    "Repellent" to repellent,
+                    "Mosquito Net" to mosquitoNet
+                )
+                p == 0 -> missing("1. Diagnosed with malaria?" to diagnosedMalaria) ?: if (!diagnosed) null else missing(
+                    "2. If yes, how many times in the last 2 years?" to malariaTimes,
+                    "3. Date of last malaria detection (month/year)" to lastDetection,
+                    "4. Place where you received treatment for last malaria" to (treatmentPlaces + listOfNotNull(otherTreatmentPlace.ifBlank { null }))
+                )
+                else -> missing("5. Diagnosis test performed?" to diagnosisTest)
+                    ?: (if (diagnosisTest == "Yes") missing("6. Did you receive your test report on the same day?" to sameDayReport) else null)
+                    ?: (if (diagnosisTest == "Yes" && sameDayReport == "Yes") missing("If yes:" to reportMethods) else null)
+                    ?: missing(
+                        "7. Medication / Treatment given period" to medicationPeriod,
+                        "8. Completed full course of medicines?" to medicineCourseCompleted
+                    )
+            }
+        },
         onFinish = {
             // Answers to hidden questions are saved blank, never stale.
             fun ifDiagnosed(v: String) = if (diagnosed) v else ""
@@ -63,15 +88,15 @@ fun MedicalHistoryScreen(draftKey: String, patientId: String, patientName: Strin
             onNavigateNext()
         },
         header = {
-            Text(text = "Medical History", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "Patient: $patientName", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Text(text = "ID: $patientId", color = MaterialTheme.colorScheme.secondary)
+            Text(text = "🩺  " + t("Medical History"), style = MaterialTheme.typography.headlineMedium)
+            Text(text = t("Patient") + ": $patientName", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(text = t("Patient ID") + ": $patientId", color = MaterialTheme.colorScheme.secondary)
         }
     ) { p ->
         when {
             p == generalPage -> {
-                FormField(value = mobileBrand, onValueChange = { mobileBrand = it }, label = "Mobile Brand")
-                FormField(value = qualification, onValueChange = { qualification = it }, label = "Qualification")
+                FormField(value = mobileBrand, onValueChange = { mobileBrand = it }, label = "Mobile Brand", required = false)
+                RadioGroup(title = "Qualification", options = QUALIFICATIONS, selected = qualification, onSelect = { qualification = it })
                 RadioGroup(title = "Repellent", options = listOf("Yes", "No"), selected = repellent, onSelect = { repellent = it })
                 RadioGroup(title = "Mosquito Net", options = listOf("Yes", "No"), selected = mosquitoNet, onSelect = { mosquitoNet = it })
             }
@@ -96,7 +121,7 @@ fun MedicalHistoryScreen(draftKey: String, patientId: String, patientName: Strin
                         selected = treatmentPlaces,
                         onToggle = { opt, on -> treatmentPlaces = treatmentPlaces.toggle(opt, on) }
                     )
-                    FormField(value = otherTreatmentPlace, onValueChange = { otherTreatmentPlace = it }, label = "Others")
+                    FormField(value = otherTreatmentPlace, onValueChange = { otherTreatmentPlace = it }, label = "Others", required = false)
                 }
             }
             else -> {

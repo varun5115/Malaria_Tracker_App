@@ -34,14 +34,14 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "Healthcare Professional", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "Select your role to register", color = MaterialTheme.colorScheme.secondary)
+            Text(text = t("Healthcare Professional"), style = MaterialTheme.typography.headlineMedium)
+            Text(text = t("Select your role to register"), color = MaterialTheme.colorScheme.secondary)
             Spacer(modifier = Modifier.height(16.dp))
             PROFESSIONAL_ROLES.forEach { r ->
-                Button(onClick = { role = r }, modifier = Modifier.fillMaxWidth()) { Text(r) }
+                Button(onClick = { role = r }, modifier = Modifier.fillMaxWidth()) { Text(t(r)) }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Back to Login") }
+            OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(t("Back to Login")) }
         }
     } else {
         var phone by rememberSaveable { mutableStateOf("") }
@@ -57,11 +57,11 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "Register — $role", style = MaterialTheme.typography.headlineMedium)
+            Text(text = t("Register") + " — " + t(role), style = MaterialTheme.typography.headlineMedium)
 
-            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone Number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-            LabeledDropdown(label = "Health centre (if applicable)", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
+            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(fieldLabel("Phone Number", true)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(fieldLabel("Full Name", true)) }, modifier = Modifier.fillMaxWidth())
+            LabeledDropdown(label = "Health centre (if applicable)", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it }, required = false)
             PasswordField(value = password, onValueChange = { password = it }, label = "Create password")
             PasswordField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = "Confirm password")
 
@@ -72,27 +72,27 @@ fun ProfessionalRegistrationScreen(onDone: () -> Unit) {
                 onClick = {
                     val p = cleanPhone(phone)
                     if (!isValidPhone(phone)) {
-                        Toast.makeText(context, "Enter a valid 10-digit phone number", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t("Enter a valid 10-digit phone number"), Toast.LENGTH_SHORT).show()
                     } else if (name.isBlank()) {
-                        Toast.makeText(context, "Please enter your name", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t("Please enter your name"), Toast.LENGTH_SHORT).show()
                     } else if (passwordError(password, confirmPassword) != null) {
                         Toast.makeText(context, passwordError(password, confirmPassword), Toast.LENGTH_SHORT).show()
                     } else if (CsvHelper.isProfessionalRegistered(context, p, role)) {
-                        Toast.makeText(context, "Already registered as $role. Just log in with your phone.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, t("Already registered as") + " " + t(role) + ". " + t("Just log in with your phone."), Toast.LENGTH_LONG).show()
                         onDone()
                     } else {
                         val proId = CsvHelper.registerProfessional(context, p, role, name, healthCentre)
                         CsvHelper.setPassword(context, p, role, password)
-                        val idText = if (proId.isNotBlank()) " Your ID: $proId." else ""
-                        Toast.makeText(context, "Registered!$idText Log in with your phone number.", Toast.LENGTH_LONG).show()
+                        val idText = if (proId.isNotBlank()) " " + t("Your ID") + ": $proId." else ""
+                        Toast.makeText(context, t("Registered!") + idText + " " + t("Log in with your phone number."), Toast.LENGTH_LONG).show()
                         onDone()
                     }
                 }
             ) {
-                Text("Register")
+                Text(t("Register"))
             }
 
-            OutlinedButton(onClick = { role = "" }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+            OutlinedButton(onClick = { role = "" }, modifier = Modifier.fillMaxWidth()) { Text(t("Back")) }
         }
     }
 }

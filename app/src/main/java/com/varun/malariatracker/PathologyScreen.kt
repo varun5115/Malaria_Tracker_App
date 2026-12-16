@@ -45,7 +45,29 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
             onPageChange = { page = it },
             finishLabel = "Save Record",
             validatePage = { p ->
-                if (p == 0) patientError(context, patientName, patientMobile) else null
+                when (p) {
+                    0 -> missing(
+                        "Name of the Pathologist" to pathologistName,
+                        "Facility Name" to healthCentre,
+                        "Address" to address
+                    ) ?: patientError(context, patientName, patientMobile)
+                    1 -> missing(
+                        "1. Malaria Diagnosis test done?" to diagnosisTests,
+                        "2. RDT Result" to rdtResult,
+                        "RDT species" to (if (rdtResult == "Positive") rdtSpecies else "-"),
+                        "Specify" to (if (rdtResult == "Positive" && rdtSpecies == "Other") rdtOtherSpecies else "-"),
+                        "3. Microscopy Result" to microscopyResult,
+                        "Microscopy species" to (if (microscopyResult == "Positive") microscopySpecies else "-"),
+                        "Specify" to (if (microscopyResult == "Positive" && microscopySpecies == "Other") microscopyOtherSpecies else "-"),
+                        "4. Type of Smear read" to smearType
+                    )
+                    else -> missing(
+                        "Scheduled follow-up slides received?" to slidesReceived,
+                        "Did any follow-up day slide come positive for malaria?" to (if (slidesReceived == "Yes") anySlidePositive else "-"),
+                        "Which follow-up day (e.g. Day 7)" to (if (slidesReceived == "Yes" && anySlidePositive == "Yes") positiveSlideDay else "-"),
+                        "Reason for non-receipt of slide" to (if (slidesReceived == "No") nonReceiptReasons + listOfNotNull(otherReason.ifBlank { null }) else setOf("-"))
+                    )
+                }
             },
             onFinish = {
                 val linkedWorker = CsvHelper.findWorker(context, patientMobile)
@@ -65,18 +87,18 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
                 CsvHelper.saveToCsv(context, "Pathology", header, rowData)
-                Toast.makeText(context, "Pathology record saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t("Pathology record saved!"), Toast.LENGTH_SHORT).show()
                 Drafts.clear(context, draftKey)
                 onFinish()
             },
-            header = { Text(text = "Pathology Questionnaire", style = MaterialTheme.typography.headlineMedium) },
+            header = { Text(text = t("Pathology Questionnaire"), style = MaterialTheme.typography.headlineMedium) },
             footer = {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text("Clear form") }
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text(t("Clear form")) }
             }
         ) { p ->
             when (p) {
                 0 -> {
-                    Text(text = "General & Administrative Information", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("General & Administrative Information"), style = MaterialTheme.typography.titleMedium)
                     FormField(value = pathologistName, onValueChange = { pathologistName = it }, label = "Name of the Pathologist")
                     LabeledDropdown(label = "Facility Name", options = HEALTH_CENTRES, selected = healthCentre, onSelect = { healthCentre = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
@@ -84,7 +106,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                     FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
-                    Text(text = "Laboratory Investigation", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("Laboratory Investigation"), style = MaterialTheme.typography.titleMedium)
                     CheckboxGroup(
                         title = "1. Malaria Diagnosis test done?",
                         options = listOf("RDT", "SMP", "Other"),
@@ -108,7 +130,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                     RadioGroup(title = "4. Type of Smear read", options = listOf("Thick", "Thin", "Both"), selected = smearType, onSelect = { smearType = it })
                 }
                 else -> {
-                    Text(text = "Scheduled Follow-up Slides", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("Scheduled Follow-up Slides"), style = MaterialTheme.typography.titleMedium)
                     RadioGroup(title = "Scheduled follow-up slides received?", options = listOf("Yes", "No"), selected = slidesReceived, onSelect = { slidesReceived = it })
                     if (slidesReceived == "Yes") {
                         RadioGroup(title = "Did any follow-up day slide come positive for malaria?", options = listOf("Yes", "No"), selected = anySlidePositive, onSelect = { anySlidePositive = it })
@@ -122,7 +144,7 @@ fun PathologyScreen(draftKey: String, initialName: String = "", initialHealthCen
                             selected = nonReceiptReasons,
                             onToggle = { opt, on -> nonReceiptReasons = nonReceiptReasons.toggle(opt, on) }
                         )
-                        FormField(value = otherReason, onValueChange = { otherReason = it }, label = "Other reason (specify)")
+                        FormField(value = otherReason, onValueChange = { otherReason = it }, label = "Other reason (specify)", required = false)
                     }
                 }
             }

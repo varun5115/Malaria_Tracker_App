@@ -43,7 +43,28 @@ fun ResearchLabScreen(draftKey: String, initialName: String = "", onFinish: () -
             onPageChange = { page = it },
             finishLabel = "Save Record",
             validatePage = { p ->
-                if (p == 0) patientError(context, patientName, patientMobile) else null
+                when (p) {
+                    0 -> missing(
+                        "Name of the Research Laboratory" to labName,
+                        "Address" to address
+                    ) ?: patientError(context, patientName, patientMobile)
+                    1 -> missing(
+                        "1. RDT Result" to rdtResult,
+                        "RDT species" to (if (rdtResult == "Positive") rdtSpecies else "-"),
+                        "Specify" to (if (rdtResult == "Positive" && rdtSpecies == "Other") rdtOtherSpecies else "-"),
+                        "2. Microscopy Result" to microscopyResult,
+                        "Microscopy species" to (if (microscopyResult == "Positive") microscopySpecies else "-"),
+                        "Specify" to (if (microscopyResult == "Positive" && microscopySpecies == "Other") microscopyOtherSpecies else "-"),
+                        "3. Type of Smear read" to smearType,
+                        "4. Parasite density (parasites/µL)" to parasiteDensity
+                    )
+                    // A sample is tested for P. vivax or P. falciparum markers, so one of the two is enough.
+                    else -> missing(
+                        "5. Gametocyte presence" to gametocyte,
+                        "6. Drug resistance result — P. vivax" + " / " + "7. Drug resistance result — P. falciparum" to (pvResistance + pfResistance),
+                        "8. Pf hrp2 / Pf hrp3 gene deletion" to hrpDeletion
+                    )
+                }
             },
             onFinish = {
                 val linkedWorker = CsvHelper.findWorker(context, patientMobile)
@@ -58,25 +79,25 @@ fun ResearchLabScreen(draftKey: String, initialName: String = "", onFinish: () -
                 ).joinToString(",") { CsvHelper.escapeCsv(it) }
 
                 CsvHelper.saveToCsv(context, "ResearchLab", header, rowData)
-                Toast.makeText(context, "Research Lab record saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t("Research Lab record saved!"), Toast.LENGTH_SHORT).show()
                 Drafts.clear(context, draftKey)
                 onFinish()
             },
-            header = { Text(text = "Research Lab Questionnaire", style = MaterialTheme.typography.headlineMedium) },
+            header = { Text(text = t("Research Lab Questionnaire"), style = MaterialTheme.typography.headlineMedium) },
             footer = {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text("Clear form") }
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { Drafts.clear(context, draftKey); formKey++ }) { Text(t("Clear form")) }
             }
         ) { p ->
             when (p) {
                 0 -> {
-                    Text(text = "General & Administrative Information", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("General & Administrative Information"), style = MaterialTheme.typography.titleMedium)
                     LabeledDropdown(label = "Name of the Research Laboratory", options = RESEARCH_LABS, selected = labName, onSelect = { labName = it })
                     FormField(value = address, onValueChange = { address = it }, label = "Address")
                     FormField(value = patientName, onValueChange = { patientName = it }, label = "Patient Name")
                     FormField(value = patientMobile, onValueChange = { patientMobile = it }, label = "Patient ID or Mobile Number")
                 }
                 1 -> {
-                    Text(text = "Sample Collection for PCR and Drug Resistance", style = MaterialTheme.typography.titleMedium)
+                    Text(text = t("Sample Collection for PCR and Drug Resistance"), style = MaterialTheme.typography.titleMedium)
                     RadioGroup(title = "1. RDT Result", options = listOf("Negative", "Positive"), selected = rdtResult, onSelect = { rdtResult = it })
                     if (rdtResult == "Positive") {
                         RadioGroup(title = "RDT species", options = PARASITE_SPECIES, selected = rdtSpecies, onSelect = { rdtSpecies = it })

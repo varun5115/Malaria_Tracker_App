@@ -47,22 +47,23 @@ fun LabeledDropdown(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    required: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = selected,
+            value = t(selected),
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
-            label = { Text(label) },
+            label = { Text(fieldLabel(label, required)) },
             trailingIcon = { TrailingIcon(expanded = expanded) },
             modifier = Modifier.fillMaxWidth()
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { opt ->
-                DropdownMenuItem(text = { Text(opt) }, onClick = { onSelect(opt); expanded = false })
+                DropdownMenuItem(text = { Text(t(opt)) }, onClick = { onSelect(opt); expanded = false })
             }
         }
         IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.matchParentSize()) {}
@@ -79,12 +80,13 @@ fun FormField(
     onValueChange: (String) -> Unit,
     label: String,
     keyboardType: KeyboardType = KeyboardType.Text,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    required: Boolean = true
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = { Text(fieldLabel(label, required)) },
         enabled = enabled,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
@@ -97,12 +99,12 @@ fun FormField(
  * (DD/MM/YYYY). The value passed in and out is digits only; use [formatDate] when saving.
  */
 @Composable
-fun DateField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean = true) {
+fun DateField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean = true, required: Boolean = true) {
     OutlinedTextField(
         value = value.filter(Char::isDigit).take(8),
         // Keystrokes that could not lead to a real date are ignored.
         onValueChange = { new -> new.filter(Char::isDigit).take(8).let { if (isValidDatePrefix(it)) onValueChange(it) } },
-        label = { Text(label) },
+        label = { Text(fieldLabel(label, required)) },
         placeholder = { Text("DD/MM/YYYY") },
         enabled = enabled,
         singleLine = true,
@@ -185,7 +187,7 @@ fun PasswordField(value: String, onValueChange: (String) -> Unit, label: String)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = { Text(fieldLabel(label, true)) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
@@ -195,8 +197,8 @@ fun PasswordField(value: String, onValueChange: (String) -> Unit, label: String)
 
 /** Rule for a newly created password; returns the error to show, or null if acceptable. */
 fun passwordError(password: String, confirm: String): String? = when {
-    password.length < 4 -> "Password must be at least 4 characters"
-    password != confirm -> "Passwords do not match"
+    password.length < 4 -> t("Password must be at least 4 characters")
+    password != confirm -> t("Passwords do not match")
     else -> null
 }
 
@@ -207,9 +209,10 @@ fun RadioGroup(
     options: List<String>,
     selected: String,
     onSelect: (String) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    required: Boolean = true
 ) {
-    Text(text = title, style = MaterialTheme.typography.bodyLarge)
+    Text(text = fieldLabel(title, required), style = MaterialTheme.typography.bodyLarge)
     Column(modifier = Modifier.selectableGroup()) {
         options.forEach { opt ->
             // The whole row is tappable, not just the small radio circle.
@@ -220,7 +223,7 @@ fun RadioGroup(
                     .selectable(selected = selected == opt, onClick = { onSelect(opt) }, enabled = enabled, role = Role.RadioButton)
             ) {
                 RadioButton(selected = selected == opt, onClick = null, enabled = enabled)
-                Text(opt, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
+                Text(t(opt), modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
             }
         }
     }
@@ -237,9 +240,10 @@ fun CheckboxGroup(
     options: List<String>,
     selected: Set<String>,
     onToggle: (String, Boolean) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    required: Boolean = true
 ) {
-    Text(text = title, style = MaterialTheme.typography.bodyLarge)
+    Text(text = fieldLabel(title, required), style = MaterialTheme.typography.bodyLarge)
     options.forEach { opt ->
         // The whole row is tappable, not just the small checkbox.
         Row(
@@ -249,10 +253,44 @@ fun CheckboxGroup(
                 .toggleable(value = opt in selected, onValueChange = { onToggle(opt, it) }, enabled = enabled, role = Role.Checkbox)
         ) {
             Checkbox(checked = opt in selected, onCheckedChange = null, enabled = enabled)
-            Text(opt, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
+            Text(t(opt), modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
         }
     }
 }
+
+/**
+ * Field label in the current language, marked " *" when required or "(optional)" when not,
+ * so every form shows clearly what must be filled in.
+ */
+fun fieldLabel(label: String, required: Boolean): String {
+    val text = t(label)
+    return when {
+        required -> "$text *"
+        // Labels that already say they are optional ("if known", "if applicable") get no extra tag.
+        listOf("optional", "if known", "if applicable").any { label.contains(it, ignoreCase = true) } -> text
+        else -> "$text " + t("(optional)")
+    }
+}
+
+/**
+ * Returns "Please answer: <label>" for the first field whose value is empty (blank text,
+ * empty selection, or null), or null when all are filled. Pass only the questions that
+ * are currently visible and required.
+ */
+fun missing(vararg fields: Pair<String, Any?>): String? {
+    val label = fields.firstOrNull { (_, v) ->
+        when (v) {
+            null -> true
+            is String -> v.isBlank()
+            is Collection<*> -> v.isEmpty()
+            else -> false
+        }
+    }?.first ?: return null
+    return t("Please answer") + ": " + t(label)
+}
+
+/** A date counts as answered only when all 8 digits are entered. */
+fun fullDate(digits: String): String = if (digits.length == 8) digits else ""
 
 /** Returns a new set with [item] added or removed — convenient for checkbox toggles. */
 fun Set<String>.toggle(item: String, on: Boolean): Set<String> =
@@ -304,7 +342,7 @@ fun FormPager(
         header()
         if (pageCount > 1) {
             Text(
-                text = "Page ${page + 1} of $pageCount",
+                text = t("Page") + " ${page + 1} / $pageCount",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.secondary
             )
@@ -320,7 +358,7 @@ fun FormPager(
             onClick = {
                 val error = validatePage(page)
                 when {
-                    error != null -> Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+                    error != null -> Toast.makeText(context, t(error), Toast.LENGTH_SHORT).show()
                     isLast -> onFinish()
                     else -> {
                         onPageComplete(page)
@@ -329,11 +367,11 @@ fun FormPager(
                 }
             }
         ) {
-            Text(if (isLast) finishLabel else nextLabel(page))
+            Text(t(if (isLast) finishLabel else nextLabel(page)))
         }
         if (page > 0) {
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { onPageChange(page - 1) }) {
-                Text("Previous")
+                Text(t("Previous"))
             }
         }
         footer()
@@ -363,9 +401,9 @@ fun isValidPhone(raw: String): Boolean =
  * that belongs to a registered worker. Returns the error to show, or null if valid.
  */
 fun patientError(context: Context, name: String, idOrMobile: String): String? = when {
-    name.isBlank() -> "Please fill in Patient Name"
-    idOrMobile.isBlank() -> "Enter the patient's ID or mobile number"
-    CsvHelper.findWorker(context, idOrMobile) == null -> "No registered worker with this ID or mobile number"
+    name.isBlank() -> t("Please fill in Patient Name")
+    idOrMobile.isBlank() -> t("Enter the patient's ID or mobile number")
+    CsvHelper.findWorker(context, idOrMobile) == null -> t("No registered worker with this ID or mobile number")
     else -> null
 }
 

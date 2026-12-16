@@ -7,17 +7,21 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
+import java.time.format.DateTimeFormatter
 
 /**
- * Section I – personal details, over two pages:
- *   0. Q1–Q6, ending in "Save & Register" (the worker is REGISTERED from here on)
- *   1. Q7–Q9
- * Once registered, page 0 is read-only. Answers live in the worker's draft.
- * Right after Save & Register a "Registration Complete" view asks for the device
- * location (compulsory), saved in the GeoLocation column. The other proforma header
- * fields (NIMR ID, site, PHC/UHC) are for official use and are left blank.
+ * Proforma header + Section I, over three pages:
+ *   0. Header: Patient ID (assigned at registration), date and device location (automatic),
+ *      PHC/UHC, construction site name, address
+ *   1. Q1–Q6, ending in "Save & Register" (the worker is REGISTERED from here on)
+ *   2. Q7–Q8
+ * Once registered, pages 0 and 1 are read-only. Answers live in the worker's draft.
+ * Right after Save & Register a "Registration Complete" view shows the Patient ID.
+ * The proforma's NIMR ID is for NIMR staff, so that column is left blank.
  *
  * With a [contractorId], a contractor is registering a labourer who has no phone:
  * Q4 and the password are skipped and the ID is built from the contractor's ID.
@@ -36,27 +40,30 @@ fun DemographicsScreen(
     val registered = patientId.isNotBlank()
     val byContractor = contractorId.isNotBlank()
     var page by rememberDraftPage(draftKey, "demo.page")
-    // A returning registered worker resumes after the frozen questions.
-    LaunchedEffect(Unit) { if (registered && page < 1) page = 1 }
+    // A returning registered worker resumes after the frozen pages.
+    LaunchedEffect(Unit) { if (registered && page < 2) page = 2 }
+
+    // Header
+    var registrationDate by rememberDraft(draftKey, "demo.date", LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+    var phcUhc by rememberDraft(draftKey, "demo.phcUhc")
+    var constructionSite by rememberDraft(draftKey, "demo.site")
+    var address by rememberDraft(draftKey, "demo.address")
+    var geo by rememberDraft(draftKey, "demo.geo")
+    var geoAt by rememberDraft(draftKey, "demo.geoAt")
 
     // Q1–Q6
     var name by rememberDraft(draftKey, "demo.name")
     var dob by rememberDraft(draftKey, "demo.dob")
-    var age by rememberDraft(draftKey, "demo.age")
     var gender by rememberDraft(draftKey, "demo.gender", "Male")
-    var mobile by rememberDraft(draftKey, "demo.mobile", phone)
     var alternateMobile by rememberDraft(draftKey, "demo.altMobile")
     var govIdType by rememberDraft(draftKey, "demo.govIdType", "Aadhaar")
     var otherIdType by rememberDraft(draftKey, "demo.otherIdType")
     var govIdNumber by rememberDraft(draftKey, "demo.govIdNumber")
-    var geo by rememberDraft(draftKey, "demo.geo")
+    var confirmed by rememberDraft(draftKey, "demo.confirmed")
 
-    // Q7–Q9
+    // Q7–Q8
     var presentAddress by rememberDraft(draftKey, "demo.presentAddress")
     var permanentAddress by rememberDraft(draftKey, "demo.permanentAddress")
-    val languageOptions = listOf("Hindi", "English", "Bengali", "Other")
-    var selectedLanguages by rememberDraftSet(draftKey, "demo.languages")
-    var otherLanguageText by rememberDraft(draftKey, "demo.otherLanguage")
 
     // The password is only kept on screen (not in the draft) and is saved at Save & Register.
     var password by rememberSaveable { mutableStateOf("") }
@@ -64,68 +71,77 @@ fun DemographicsScreen(
 
     var confirmCancel by remember { mutableStateOf(false) }
 
+    val age = ageFrom(dob)?.toString() ?: ""
+
     fun buildRow(id: String): String {
-        val selectedLangs = joinInOrder(languageOptions, selectedLanguages)
-        val finalLanguage =
-            if ("Other" in selectedLanguages && otherLanguageText.isNotBlank()) "$selectedLangs ($otherLanguageText)"
-            else selectedLangs
         val idType = if (govIdType == "Other") withOther(govIdType, otherIdType) else govIdType
         return listOf(
-            id, "", "", "", "", geo, // proforma header: official use, except the device location
-            name, formatDate(dob), age, gender, if (byContractor) "" else cleanPhone(mobile), cleanPhone(alternateMobile),
-            idType, govIdNumber, presentAddress, permanentAddress, finalLanguage
+            id, "", constructionSite, phcUhc, address, geo, geoAt, registrationDate,
+            name, formatDate(dob), age, gender, if (byContractor) "" else phone, cleanPhone(alternateMobile),
+            idType, govIdNumber, presentAddress, permanentAddress, Lang.current
         ).joinToString(",") { CsvHelper.escapeCsv(it) }
     }
 
-    // Registration Complete: the device location must be captured before going on.
-    if (registered && geo.isBlank()) {
-        var captured by rememberSaveable { mutableStateOf("") }
+    // Registration Complete: confirms the new Patient ID before going on.
+    if (registered && confirmed.isBlank()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "Registration Complete", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "Patient ID: $patientId", color = MaterialTheme.colorScheme.secondary)
-            Text(text = "Allow location access to record the worker's registration location.")
-            LocationCapture(value = captured, onCaptured = { captured = it })
-            Button(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = captured.isNotBlank(),
-                onClick = {
-                    geo = captured
-                    CsvHelper.upsertRow(context, "Demographics", CsvHelper.DEMOGRAPHICS_HEADER, patientId, buildRow(patientId))
-                    page = 1
-                }
-            ) { Text("Submit") }
+            Text(text = "✅", style = MaterialTheme.typography.displayMedium)
+            Text(text = t("Registration Complete"), style = MaterialTheme.typography.headlineMedium)
+            Text(text = t("Patient ID") + ": $patientId", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            if (geo.isNotBlank()) Text(text = t("Location captured") + ": $geo", color = MaterialTheme.colorScheme.secondary)
+            Text(text = t("Next, please answer a few questions about your health and travel."))
+            Button(modifier = Modifier.fillMaxWidth(), onClick = { confirmed = "yes"; page = 2 }) { Text(t("Continue")) }
         }
         return
     }
 
     FormPager(
-        pageCount = 2,
+        pageCount = 3,
         page = page,
         onPageChange = { page = it },
         finishLabel = "Continue to Medical History",
-        nextLabel = { p -> if (p == 0 && !registered) "Save & Register" else "Next" },
+        nextLabel = { p -> if (p == 1 && !registered) "Save & Register" else "Next" },
         validatePage = { p ->
-            if (p != 0 || registered) null
-            else when {
-                name.isBlank() -> "Please enter Name"
-                !byContractor && !isValidPhone(mobile) -> "Enter a valid 10-digit Mobile Number"
-                alternateMobile.isNotBlank() && !isValidPhone(alternateMobile) -> "Alternate number must be 10 digits"
-                govIdType == "Aadhaar" && govIdNumber.isNotBlank() && !isValidAadhaar(govIdNumber) -> "Aadhaar number must be 12 digits"
-                byContractor -> null
-                else -> passwordError(password, confirmPassword)
+            when {
+                registered && p < 2 -> null
+                p == 0 -> missing(
+                    "PHC/UHC" to phcUhc,
+                    "Name of the construction site" to constructionSite,
+                    "Address" to address,
+                    "Geographical location" to geo
+                )
+                p == 1 -> missing(
+                    "1. Full name (as per ID)" to name,
+                    "2. Date of Birth" to fullDate(dob),
+                    "3. Gender" to gender,
+                    "6. Government ID type" to govIdType,
+                    "Specify ID type" to (if (govIdType == "Other") otherIdType else "-"),
+                    "ID Number" to govIdNumber
+                ) ?: when {
+                    ageFrom(dob) == null -> t("Date of birth can't be in the future")
+                    !byContractor && !isValidPhone(phone) -> t("Enter a valid 10-digit Mobile Number")
+                    alternateMobile.isNotBlank() && !isValidPhone(alternateMobile) -> t("Alternate number must be 10 digits")
+                    govIdType == "Aadhaar" && !isValidAadhaar(govIdNumber) -> t("Aadhaar number must be 12 digits")
+                    byContractor -> null
+                    else -> passwordError(password, confirmPassword)
+                }
+                else -> missing(
+                    "7. Present Address" to presentAddress,
+                    "8. Permanent Address (Home Town)" to permanentAddress
+                )
             }
         },
         onPageComplete = { p ->
-            if (p == 0 && !registered) {
+            if (p == 1 && !registered) {
                 // REGISTERED: write the worker and the first part of their proforma now.
                 val id = if (byContractor) CsvHelper.nextLabourerId(context, contractorId, name) else CsvHelper.nextPatientId(context)
                 CsvHelper.upsertWorker(context, id, if (byContractor) "" else phone, CsvHelper.STATUS_REGISTERED, contractorId, name)
                 if (!byContractor) CsvHelper.setPassword(context, phone, "Worker", password)
                 CsvHelper.upsertRow(context, "Demographics", CsvHelper.DEMOGRAPHICS_HEADER, id, buildRow(id))
-                Toast.makeText(context, "Registered! Patient ID: $id", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, t("Registered! Patient ID") + ": $id", Toast.LENGTH_LONG).show()
                 onRegistered(id, name)
             }
         },
@@ -134,31 +150,49 @@ fun DemographicsScreen(
             onNavigateNext(name)
         },
         header = {
-            Text(text = "User Demographics", style = MaterialTheme.typography.headlineMedium)
-            if (registered) Text(text = "Patient ID: $patientId", color = MaterialTheme.colorScheme.secondary)
+            Text(text = "📝  " + t("Registration"), style = MaterialTheme.typography.headlineMedium)
+            if (registered) Text(text = t("Patient ID") + ": $patientId", color = MaterialTheme.colorScheme.secondary)
         },
         footer = {
             if (!registered) {
                 TextButton(modifier = Modifier.fillMaxWidth(), onClick = { confirmCancel = true }) {
-                    Text("Cancel registration")
+                    Text(t("Cancel registration"))
                 }
             }
         }
     ) { p ->
         val editable = !registered
-        if (registered && p < 1) {
-            Text(text = "These details are saved and can no longer be changed.", color = MaterialTheme.colorScheme.secondary)
+        if (registered && p < 2) {
+            Text(text = t("These details are saved and can no longer be changed."), color = MaterialTheme.colorScheme.secondary)
         }
         when (p) {
             0 -> {
+                Text(text = t("General details"), style = MaterialTheme.typography.titleMedium)
+                ReadOnlyLine(t("Patient ID"), if (registered) patientId else t("Assigned on registration"))
+                ReadOnlyLine(t("Date"), registrationDate)
+                LabeledDropdown(label = "PHC/UHC", options = PHC_UHC, selected = phcUhc, onSelect = { phcUhc = it }, enabled = editable)
+                FormField(value = constructionSite, onValueChange = { constructionSite = it }, label = "Name of the construction site", enabled = editable)
+                FormField(value = address, onValueChange = { address = it }, label = "Address", enabled = editable)
+                Text(text = fieldLabel("Geographical location", true), style = MaterialTheme.typography.bodyLarge)
+                if (editable) {
+                    LocationCapture(value = geo, onCaptured = {
+                        geo = it
+                        geoAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                    })
+                } else {
+                    Text(text = "$geo  ($geoAt)", color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+            1 -> {
                 FormField(value = name, onValueChange = { name = it }, label = "1. Full name (as per ID)", enabled = editable)
                 DateField(value = dob, onValueChange = { dob = it }, label = "2. Date of Birth", enabled = editable)
-                FormField(value = age, onValueChange = { age = it }, label = "Age (in completed years)", keyboardType = KeyboardType.Number, enabled = editable)
+                ReadOnlyLine(t("Age (in completed years)"), age.ifBlank { "—" })
                 RadioGroup(title = "3. Gender", options = listOf("Male", "Female", "Other"), selected = gender, onSelect = { gender = it }, enabled = editable)
                 if (!byContractor) {
-                    FormField(value = mobile, onValueChange = { mobile = it }, label = "4. Mobile number", keyboardType = KeyboardType.Phone, enabled = editable)
+                    // The number used to register cannot be changed; an alternate number goes below.
+                    FormField(value = phone, onValueChange = {}, label = "4. Mobile number", enabled = false)
                 }
-                FormField(value = alternateMobile, onValueChange = { alternateMobile = it }, label = "5. Alternate contact number (optional)", keyboardType = KeyboardType.Phone, enabled = editable)
+                FormField(value = alternateMobile, onValueChange = { alternateMobile = it }, label = "5. Alternate contact number", keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone, enabled = editable, required = false)
                 LabeledDropdown(label = "6. Government ID type", options = listOf("Aadhaar", "Voter ID", "Other"), selected = govIdType, onSelect = { govIdType = it }, enabled = editable)
                 if (govIdType == "Other") {
                     FormField(value = otherIdType, onValueChange = { otherIdType = it }, label = "Specify ID type", enabled = editable)
@@ -172,15 +206,6 @@ fun DemographicsScreen(
             else -> {
                 FormField(value = presentAddress, onValueChange = { presentAddress = it }, label = "7. Present Address")
                 FormField(value = permanentAddress, onValueChange = { permanentAddress = it }, label = "8. Permanent Address (Home Town)")
-                CheckboxGroup(
-                    title = "9. Preferred language for the app",
-                    options = languageOptions,
-                    selected = selectedLanguages,
-                    onToggle = { opt, on -> selectedLanguages = selectedLanguages.toggle(opt, on) }
-                )
-                if ("Other" in selectedLanguages) {
-                    FormField(value = otherLanguageText, onValueChange = { otherLanguageText = it }, label = "Please specify other language")
-                }
             }
         }
     }
@@ -188,10 +213,32 @@ fun DemographicsScreen(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text("Cancel registration?") },
-            text = { Text("Everything entered so far will be deleted.") },
-            confirmButton = { TextButton(onClick = { confirmCancel = false; onCancel() }) { Text("Cancel registration") } },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep going") } }
+            title = { Text(t("Cancel registration?")) },
+            text = { Text(t("Everything entered so far will be deleted.")) },
+            confirmButton = { TextButton(onClick = { confirmCancel = false; onCancel() }) { Text(t("Cancel registration")) } },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(t("Keep going")) } }
         )
+    }
+}
+
+/** PHC/UHC options for the proforma header, as given by NIMR. */
+private val PHC_UHC = listOf("Cortalim", "Madgaon", "Panjim", "Candolim")
+
+/** Completed years from a DDMMYYYY date of birth; null if incomplete or in the future. */
+fun ageFrom(dobDigits: String): Int? {
+    if (dobDigits.length != 8) return null
+    val dob = runCatching {
+        LocalDate.of(dobDigits.substring(4).toInt(), dobDigits.substring(2, 4).toInt(), dobDigits.substring(0, 2).toInt())
+    }.getOrNull() ?: return null
+    if (dob.isAfter(LocalDate.now())) return null
+    return Period.between(dob, LocalDate.now()).years
+}
+
+/** A label and a value the user cannot edit (filled in by the app). */
+@Composable
+fun ReadOnlyLine(label: String, value: String) {
+    Column {
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+        Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
 }

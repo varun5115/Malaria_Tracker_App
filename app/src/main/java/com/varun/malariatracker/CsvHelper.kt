@@ -8,11 +8,9 @@ import android.content.Context
 object CsvHelper {
 
     // Headers for the worker proforma files. The first column is always the Patient ID.
-    const val DEMOGRAPHICS_HEADER = "ID,NimrID,ConstructionSite,PhcUhcName,PhcUhcAddress,GeoLocation,Name,DOB,Age,Gender,Mobile,AltMobile,GovIDType,GovIDNumber,PresentAddr,PermAddr,Language"
+    const val DEMOGRAPHICS_HEADER = "ID,NimrID,ConstructionSite,PhcUhcName,Address,GeoLocation,GeoCapturedAt,RegistrationDate,Name,DOB,Age,Gender,Mobile,AltMobile,GovIDType,GovIDNumber,PresentAddr,PermAddr,Language"
     const val MEDICAL_HEADER = "ID,DiagnosedMalaria,TimesIn2Years,LastDetection,TreatmentPlaces,DiagnosisTestPerformed,SameDayReport,ReportMethods,MedicationPeriod,MedicineCourseCompleted,MobileBrand,Qualification,Repellent,MosquitoNet"
     const val TRAVEL_HEADER = "ID,StayDuration,HomeStayDuration,FeverBeforeComing"
-    const val TRAVEL_PLAN_HEADER = "ID,PlanningToVisit,PlannedDeparture,PlannedReturn,PlannedPlaces,TravelledPast3Months,PastDeparture,PastReturn,PastPlaces,FeverOrMalaria,TreatmentGiven,FullCourseCompleted,PlaceOfTreatment"
-    const val SYMPTOMS_HEADER = "EntryID,Timestamp,PatientID,FeverToday,Temperature,FeverDuration,AssociatedSymptoms,IllnessDate,BreathingDifficulty,AbleForTesting"
 
     // All CSVs live in the app's external Downloads dir.
     private fun dir(context: Context): File? =
@@ -203,7 +201,7 @@ object CsvHelper {
     const val MOVEMENTS_HEADER = "EntryID,Timestamp,PatientID,Type,Place,Date,Location"
     const val FAMILY_HEADER = "EntryID,Timestamp,PatientID,Name,Relationship,Age"
     const val ROOMMATES_HEADER = "EntryID,Timestamp,PatientID,Name,Age"
-    const val UNWELL_HEADER = "EntryID,Timestamp,PatientID,WhoUnwell,Symptoms,Location"
+    const val UNWELL_HEADER = "EntryID,Timestamp,PatientID,WhoUnwell,FeverToday,Temperature,FeverDuration,AssociatedSymptoms,OnsetDate,BreathingDifficulty,AbleForTesting,Location"
     const val SITE_TRANSFERS_HEADER = "EntryID,Timestamp,PatientID,SiteName,Location"
 
     /** Splits one CSV line, honouring quoted fields. */
